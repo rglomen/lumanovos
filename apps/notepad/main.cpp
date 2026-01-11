@@ -1,221 +1,222 @@
-#include "libs/ui/ui.h"
-#include <cstring>
+// LumanovOS Notepad Application
+
+#include "libs/animation/animator.h"
+#include "libs/core/event.h"
+#include "libs/core/window.h"
+#include "libs/text/font_manager.h"
+#include "libs/text/text_layout.h"
+#include "libs/theme/theme.h"
+
+
 #include <fstream>
 #include <string>
-#include <vector>
 
-std::string filePath;
-std::vector<std::string> lines;
-int cursorLine = 0;
-int cursorCol = 0;
-bool modified = false;
-float scrollY = 0;
+using namespace LUI;
 
-void NewFile() {
-  lines.clear();
-  lines.push_back("");
-  filePath.clear();
-  cursorLine = 0;
-  cursorCol = 0;
-  modified = false;
-  scrollY = 0;
-}
-
-void LoadFile(const std::string &path) {
-  lines.clear();
-  std::ifstream file(path);
-  if (file.is_open()) {
-    std::string line;
-    while (std::getline(file, line)) {
-      lines.push_back(line);
-    }
-    file.close();
-  }
-  if (lines.empty())
-    lines.push_back("");
-  filePath = path;
-  cursorLine = 0;
-  cursorCol = 0;
-  modified = false;
-  scrollY = 0;
-}
-
-void SaveFile() {
-  if (filePath.empty())
-    return;
-  std::ofstream file(filePath);
-  if (file.is_open()) {
-    for (size_t i = 0; i < lines.size(); i++) {
-      file << lines[i];
-      if (i < lines.size() - 1)
-        file << "\n";
-    }
-    file.close();
-    modified = false;
-  }
-}
-
-void DrawCustomCursor(Vector2 pos) {
-  DrawTriangle(pos, {pos.x, pos.y + 18}, {pos.x + 12, pos.y + 12}, WHITE);
-  DrawLineEx(pos, {pos.x, pos.y + 18}, 1.5f, BLACK);
-  DrawLineEx(pos, {pos.x + 12, pos.y + 12}, 1.5f, BLACK);
-  DrawLineEx({pos.x, pos.y + 18}, {pos.x + 12, pos.y + 12}, 1.5f, BLACK);
+void drawCursor(cairo_t *cr, double x, double y) {
+  cairo_save(cr);
+  cairo_translate(cr, x, y);
+  cairo_move_to(cr, 0, 0);
+  cairo_line_to(cr, 0, 18);
+  cairo_line_to(cr, 6, 12);
+  cairo_line_to(cr, 12, 12);
+  cairo_close_path(cr);
+  cairo_set_source_rgb(cr, 1, 1, 1);
+  cairo_fill_preserve(cr);
+  cairo_set_source_rgb(cr, 0, 0, 0);
+  cairo_set_line_width(cr, 1.5);
+  cairo_stroke(cr);
+  cairo_restore(cr);
 }
 
 int main() {
-  SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
-  InitWindow(700, 500, "Notepad");
-  SetTargetFPS(60);
-  HideCursor();
-  LUI::SetTheme(true);
+  Window window;
+  WindowConfig config;
+  config.width = 600;
+  config.height = 450;
+  config.title = "Not Defteri";
 
-  NewFile();
+  if (!window.create(config))
+    return 1;
+  SDL_ShowCursor(SDL_DISABLE);
 
-  while (!WindowShouldClose()) {
-    Vector2 mouse = GetMousePosition();
-    int w = GetScreenWidth();
-    int h = GetScreenHeight();
+  Fonts.init(window.getCairo());
 
-    BeginDrawing();
-    ClearBackground(LUI::currentTheme->windowBg);
+  std::string content;
+  int cursorPos = 0;
+  double cursorBlink = 0;
+  bool cursorVisible = true;
+  bool modified = false;
 
-    // Pencere başlığı
-    std::string title = "Notepad";
-    if (!filePath.empty()) {
-      size_t pos = filePath.find_last_of('/');
-      title += " - " +
-               (pos != std::string::npos ? filePath.substr(pos + 1) : filePath);
+  TextLayout textLayout;
+  TextStyle textStyle;
+  textStyle.fontSize = 14;
+  textStyle.fontFamily = "monospace";
+  textStyle.color = CurrentTheme.textPrimary;
+  textLayout.setStyle(textStyle);
+
+  SDL_StartTextInput();
+
+  Uint32 lastTime = SDL_GetTicks();
+
+  while (window.isOpen()) {
+    Uint32 currentTime = SDL_GetTicks();
+    double dt = (currentTime - lastTime) / 1000.0;
+    lastTime = currentTime;
+
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+      window.handleEvent(event);
+
+      if (event.type == SDL_TEXTINPUT) {
+        content.insert(cursorPos, event.text.text);
+        cursorPos += strlen(event.text.text);
+        modified = true;
+        cursorBlink = 0;
+        cursorVisible = true;
+      }
+
+      if (event.type == SDL_KEYDOWN) {
+        SDL_Keycode key = event.key.keysym.sym;
+        bool ctrl = event.key.keysym.mod & KMOD_CTRL;
+
+        switch (key) {
+        case SDLK_LEFT:
+          if (cursorPos > 0)
+            cursorPos--;
+          break;
+        case SDLK_RIGHT:
+          if (cursorPos < (int)content.length())
+            cursorPos++;
+          break;
+        case SDLK_BACKSPACE:
+          if (cursorPos > 0) {
+            content.erase(cursorPos - 1, 1);
+            cursorPos--;
+            modified = true;
+          }
+          break;
+        case SDLK_DELETE:
+          if (cursorPos < (int)content.length()) {
+            content.erase(cursorPos, 1);
+            modified = true;
+          }
+          break;
+        case SDLK_RETURN:
+          content.insert(cursorPos, "\n");
+          cursorPos++;
+          modified = true;
+          break;
+        case SDLK_HOME:
+          cursorPos = 0;
+          break;
+        case SDLK_END:
+          cursorPos = content.length();
+          break;
+        case SDLK_s:
+          if (ctrl) {
+            std::ofstream file("untitled.txt");
+            if (file.is_open()) {
+              file << content;
+              file.close();
+              modified = false;
+            }
+          }
+          break;
+        }
+        cursorBlink = 0;
+        cursorVisible = true;
+      }
     }
+
+    Animate.update(dt);
+
+    // Cursor blink
+    cursorBlink += dt;
+    if (cursorBlink > 0.5) {
+      cursorBlink = 0;
+      cursorVisible = !cursorVisible;
+    }
+
+    int w = window.getWidth();
+    int h = window.getHeight();
+
+    window.beginFrame();
+    cairo_t *cr = window.getCairo();
+
+    // Background
+    Renderer::fillRect(cr, {0, 0, (double)w, (double)h}, CurrentTheme.windowBg);
+
+    // Title bar
+    Renderer::fillRect(cr, {0, 0, (double)w, 32}, CurrentTheme.windowHeader);
+
+    TextStyle titleStyle;
+    titleStyle.fontSize = 14;
+    titleStyle.fontFamily = "Sans";
+    titleStyle.weight = FontWeight::Medium;
+    titleStyle.color = CurrentTheme.textPrimary;
+
+    std::string title = "Not Defteri";
     if (modified)
       title += " *";
+    Fonts.drawText(cr, title, 15, 8, titleStyle);
 
-    LUI::WindowResult winResult =
-        LUI::DrawWindowFrame({0, 0, (float)w, (float)h}, title.c_str(), true);
-    if (winResult.closeClicked)
-      break;
+    // Editor area
+    double editorX = 10;
+    double editorY = 45;
+    double editorW = w - 20;
+    double editorH = h - 55;
 
-    // Toolbar
-    float toolY = 40;
-    if (LUI::Button({10, toolY, 60, 25}, "Yeni"))
-      NewFile();
-    if (LUI::Button({80, toolY, 60, 25}, "Kaydet", filePath.empty()))
-      SaveFile();
+    Renderer::fillRoundedRect(cr, {editorX, editorY, editorW, editorH}, 4,
+                              CurrentTheme.background);
 
-    DrawText(filePath.empty() ? "Yeni Dosya" : filePath.c_str(), 160, toolY + 5,
-             12, LUI::currentTheme->textDim);
+    // Clip to editor
+    cairo_save(cr);
+    cairo_rectangle(cr, editorX, editorY, editorW, editorH);
+    cairo_clip(cr);
 
-    // Metin alanı
-    Rectangle textArea = {5, 75, (float)w - 10, (float)h - 100};
-    DrawRectangleRec(textArea, LUI::isDarkTheme ? BLACK : WHITE);
+    // Draw content
+    textStyle.color = CurrentTheme.textPrimary;
+    textLayout.setStyle(textStyle);
+    textLayout.setText(content);
+    textLayout.setWidth(editorW - 20);
+    textLayout.setWrap(true);
+    textLayout.layout(cr);
+    textLayout.draw(cr, editorX + 10, editorY + 10);
 
-    float lineH = 18;
-    float lineNumW = 40;
-    int visibleLines = (textArea.height - 10) / lineH;
-
-    // Scroll
-    int wheel = GetMouseWheelMove();
-    scrollY -= wheel * 3;
-    scrollY = LUI::Clamp(
-        scrollY, 0, std::max(0.0f, (float)lines.size() - visibleLines + 1));
-
-    // Satırları çiz
-    for (int i = 0; i < visibleLines && (i + (int)scrollY) < (int)lines.size();
-         i++) {
-      int lineIdx = i + (int)scrollY;
-      float y = textArea.y + 5 + i * lineH;
-
-      // Satır numarası
-      DrawText(TextFormat("%3d", lineIdx + 1), textArea.x + 5, y, 12,
-               LUI::currentTheme->textDim);
-      DrawLine(textArea.x + lineNumW, y, textArea.x + lineNumW, y + lineH,
-               LUI::currentTheme->border);
-
-      // Aktif satır vurgusu
-      if (lineIdx == cursorLine) {
-        DrawRectangle(textArea.x + lineNumW + 2, y,
-                      textArea.width - lineNumW - 5, lineH,
-                      Fade(LUI::currentTheme->accent, 0.1f));
-      }
-
-      // Metin
-      DrawText(lines[lineIdx].c_str(), textArea.x + lineNumW + 5, y + 2, 13,
-               LUI::isDarkTheme ? WHITE : BLACK);
-
-      // İmleç
-      if (lineIdx == cursorLine && (int)(GetTime() * 2) % 2 == 0) {
-        int cursorX =
-            textArea.x + lineNumW + 5 +
-            MeasureText(lines[lineIdx].substr(0, cursorCol).c_str(), 13);
-        DrawRectangle(cursorX, y + 2, 2, 14, LUI::currentTheme->accent);
-      }
+    // Draw cursor
+    if (cursorVisible) {
+      Rect cursorRect = textLayout.getCursorRect(cursorPos);
+      Renderer::fillRect(cr,
+                         {editorX + 10 + cursorRect.x,
+                          editorY + 10 + cursorRect.y, 2, cursorRect.height},
+                         CurrentTheme.accent);
     }
 
-    // Klavye girişi
-    int key = GetCharPressed();
-    while (key > 0) {
-      if (key >= 32 && key <= 126) {
-        lines[cursorLine].insert(cursorCol, 1, (char)key);
-        cursorCol++;
-        modified = true;
-      }
-      key = GetCharPressed();
-    }
+    cairo_restore(cr);
 
-    if (IsKeyPressed(KEY_ENTER)) {
-      std::string newLine = lines[cursorLine].substr(cursorCol);
-      lines[cursorLine] = lines[cursorLine].substr(0, cursorCol);
-      lines.insert(lines.begin() + cursorLine + 1, newLine);
-      cursorLine++;
-      cursorCol = 0;
-      modified = true;
-    }
+    // Status bar
+    Renderer::fillRect(cr, {0, (double)h - 24, (double)w, 24},
+                       CurrentTheme.panelBg);
 
-    if (IsKeyPressed(KEY_BACKSPACE)) {
-      if (cursorCol > 0) {
-        lines[cursorLine].erase(cursorCol - 1, 1);
-        cursorCol--;
-        modified = true;
-      } else if (cursorLine > 0) {
-        cursorCol = lines[cursorLine - 1].length();
-        lines[cursorLine - 1] += lines[cursorLine];
-        lines.erase(lines.begin() + cursorLine);
-        cursorLine--;
-        modified = true;
-      }
-    }
+    TextStyle statusStyle;
+    statusStyle.fontSize = 11;
+    statusStyle.fontFamily = "Sans";
+    statusStyle.color = CurrentTheme.textSecondary;
 
-    if (IsKeyPressed(KEY_LEFT) && cursorCol > 0)
-      cursorCol--;
-    if (IsKeyPressed(KEY_RIGHT) && cursorCol < (int)lines[cursorLine].length())
-      cursorCol++;
-    if (IsKeyPressed(KEY_UP) && cursorLine > 0) {
-      cursorLine--;
-      cursorCol = std::min(cursorCol, (int)lines[cursorLine].length());
-    }
-    if (IsKeyPressed(KEY_DOWN) && cursorLine < (int)lines.size() - 1) {
-      cursorLine++;
-      cursorCol = std::min(cursorCol, (int)lines[cursorLine].length());
-    }
+    char statusText[64];
+    snprintf(statusText, sizeof(statusText), "Karakter: %zu | Konum: %d",
+             content.length(), cursorPos);
+    Fonts.drawText(cr, statusText, 10, h - 18, statusStyle);
 
-    // Ctrl+S
-    if (IsKeyDown(KEY_LEFT_CONTROL) && IsKeyPressed(KEY_S) &&
-        !filePath.empty()) {
-      SaveFile();
-    }
+    int mx, my;
+    SDL_GetMouseState(&mx, &my);
+    drawCursor(cr, mx, my);
 
-    // Durum çubuğu
-    DrawRectangle(0, h - 25, w, 25, LUI::currentTheme->panelBg);
-    DrawText(TextFormat("Satir: %d  Sutun: %d  %s", cursorLine + 1,
-                        cursorCol + 1, modified ? "[Degistirildi]" : ""),
-             10, h - 20, 12, LUI::currentTheme->textDim);
-
-    // Mouse imleci
-    DrawCustomCursor(mouse);
-
-    EndDrawing();
+    window.endFrame();
   }
 
-  ShowCursor();
-  CloseWindow();
+  SDL_StopTextInput();
+
   return 0;
 }

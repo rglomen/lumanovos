@@ -1,148 +1,162 @@
-#include "libs/ui/ui.h"
-#include <cstdio>
-#include <cstring>
+// LumanovOS Terminal Application
+
+#include "libs/animation/animator.h"
+#include "libs/core/event.h"
+#include "libs/core/window.h"
+#include "libs/text/font_manager.h"
+#include "libs/theme/theme.h"
+
+
 #include <string>
 #include <vector>
 
-std::vector<std::string> outputLines;
-std::string currentInput;
-float scrollY = 0;
 
-void ExecuteCommand(const std::string &cmd) {
-  outputLines.push_back("$ " + cmd);
+using namespace LUI;
 
-  if (cmd == "clear") {
-    outputLines.clear();
-    return;
-  }
-
-  if (cmd == "help") {
-    outputLines.push_back("Kullanılabilir komutlar:");
-    outputLines.push_back("  clear  - Ekranı temizle");
-    outputLines.push_back("  help   - Yardım göster");
-    outputLines.push_back("  exit   - Terminali kapat");
-    outputLines.push_back("  Diğer komutlar sistem shell'inde çalıştırılır");
-    return;
-  }
-
-  // Gerçek komutu çalıştır
-  FILE *fp = popen((cmd + " 2>&1").c_str(), "r");
-  if (fp) {
-    char buffer[512];
-    while (fgets(buffer, sizeof(buffer), fp)) {
-      buffer[strcspn(buffer, "\n")] = 0;
-      outputLines.push_back(buffer);
-    }
-    pclose(fp);
-  } else {
-    outputLines.push_back("Komut çalıştırılamadı");
-  }
-}
-
-void DrawCustomCursor(Vector2 pos) {
-  DrawTriangle(pos, {pos.x, pos.y + 18}, {pos.x + 12, pos.y + 12}, WHITE);
-  DrawLineEx(pos, {pos.x, pos.y + 18}, 1.5f, BLACK);
-  DrawLineEx(pos, {pos.x + 12, pos.y + 12}, 1.5f, BLACK);
-  DrawLineEx({pos.x, pos.y + 18}, {pos.x + 12, pos.y + 12}, 1.5f, BLACK);
+void drawCursor(cairo_t *cr, double x, double y) {
+  cairo_save(cr);
+  cairo_translate(cr, x, y);
+  cairo_move_to(cr, 0, 0);
+  cairo_line_to(cr, 0, 18);
+  cairo_line_to(cr, 6, 12);
+  cairo_line_to(cr, 12, 12);
+  cairo_close_path(cr);
+  cairo_set_source_rgb(cr, 1, 1, 1);
+  cairo_fill_preserve(cr);
+  cairo_set_source_rgb(cr, 0, 0, 0);
+  cairo_set_line_width(cr, 1.5);
+  cairo_stroke(cr);
+  cairo_restore(cr);
 }
 
 int main() {
-  SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
-  InitWindow(700, 450, "Terminal");
-  SetTargetFPS(60);
-  HideCursor();
-  LUI::SetTheme(true);
+  Window window;
+  WindowConfig config;
+  config.width = 700;
+  config.height = 450;
+  config.title = "Terminal";
 
-  outputLines.push_back("LumanovOS Terminal v1.0");
-  outputLines.push_back("Yardim icin 'help' yazin.");
-  outputLines.push_back("");
+  if (!window.create(config))
+    return 1;
+  SDL_ShowCursor(SDL_DISABLE);
 
-  while (!WindowShouldClose()) {
-    Vector2 mouse = GetMousePosition();
-    int w = GetScreenWidth();
-    int h = GetScreenHeight();
+  Fonts.init(window.getCairo());
 
-    BeginDrawing();
-    ClearBackground({15, 15, 20, 255}); // Siyah terminal arka planı
+  std::vector<std::string> lines;
+  lines.push_back("LumanovOS Terminal v2.0");
+  lines.push_back("Hoş geldiniz!");
+  lines.push_back("");
 
-    // Pencere çerçevesi
-    LUI::WindowResult winResult =
-        LUI::DrawWindowFrame({0, 0, (float)w, (float)h}, "Terminal", true);
-    if (winResult.closeClicked)
-      break;
+  std::string currentInput;
+  std::string prompt = "lumanov@desktop:~$ ";
 
-    // Terminal alanı
-    Rectangle termArea = {5, 40, (float)w - 10, (float)h - 75};
-    DrawRectangleRec(termArea, BLACK);
+  double cursorBlink = 0;
+  bool cursorVisible = true;
 
-    // Çıktı satırları
-    float lineH = 18;
-    int visibleLines = (termArea.height - 10) / lineH;
+  SDL_StartTextInput();
 
-    // Scroll
-    int wheel = GetMouseWheelMove();
-    scrollY -= wheel * 3;
-    int maxScroll = std::max(0, (int)outputLines.size() - visibleLines);
-    scrollY = LUI::Clamp(scrollY, 0, maxScroll);
+  Uint32 lastTime = SDL_GetTicks();
 
-    for (int i = 0;
-         i < visibleLines && (i + (int)scrollY) < (int)outputLines.size();
-         i++) {
-      int idx = i + (int)scrollY;
-      const std::string &line = outputLines[idx];
+  while (window.isOpen()) {
+    Uint32 currentTime = SDL_GetTicks();
+    double dt = (currentTime - lastTime) / 1000.0;
+    lastTime = currentTime;
 
-      Color lineColor = GREEN;
-      if (line.length() > 0 && line[0] == '$')
-        lineColor = {100, 255, 100, 255};
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+      window.handleEvent(event);
 
-      DrawText(line.c_str(), termArea.x + 10, termArea.y + 5 + i * lineH, 14,
-               lineColor);
-    }
-
-    // Giriş satırı
-    Rectangle inputArea = {5, (float)h - 35, (float)w - 10, 30};
-    DrawRectangleRec(inputArea, {25, 25, 30, 255});
-
-    DrawText("$ ", inputArea.x + 10, inputArea.y + 8, 14, GREEN);
-    DrawText(currentInput.c_str(), inputArea.x + 30, inputArea.y + 8, 14,
-             WHITE);
-
-    // İmleç
-    if ((int)(GetTime() * 2) % 2 == 0) {
-      int cursorX = inputArea.x + 30 + MeasureText(currentInput.c_str(), 14);
-      DrawRectangle(cursorX, inputArea.y + 6, 8, 18, GREEN);
-    }
-
-    // Klavye girişi
-    int key = GetCharPressed();
-    while (key > 0) {
-      if (key >= 32 && key <= 126) {
-        currentInput += (char)key;
+      if (event.type == SDL_TEXTINPUT) {
+        currentInput += event.text.text;
       }
-      key = GetCharPressed();
-    }
 
-    if (IsKeyPressed(KEY_BACKSPACE) && !currentInput.empty()) {
-      currentInput.pop_back();
-    }
+      if (event.type == SDL_KEYDOWN) {
+        if (event.key.keysym.sym == SDLK_RETURN) {
+          lines.push_back(prompt + currentInput);
 
-    if (IsKeyPressed(KEY_ENTER)) {
-      if (currentInput == "exit")
-        break;
-      if (!currentInput.empty()) {
-        ExecuteCommand(currentInput);
-        currentInput.clear();
-        scrollY = std::max(0, (int)outputLines.size() - visibleLines);
+          if (currentInput == "clear") {
+            lines.clear();
+          } else if (currentInput == "help") {
+            lines.push_back("Komutlar: clear, help, exit, whoami, date");
+          } else if (currentInput == "exit") {
+            window.close();
+          } else if (currentInput == "whoami") {
+            lines.push_back("lumanov");
+          } else if (currentInput == "date") {
+            lines.push_back("2026-01-11");
+          } else if (!currentInput.empty()) {
+            lines.push_back("Komut bulunamadı: " + currentInput);
+          }
+
+          currentInput.clear();
+        } else if (event.key.keysym.sym == SDLK_BACKSPACE &&
+                   !currentInput.empty()) {
+          currentInput.pop_back();
+        }
       }
     }
 
-    // Mouse imleci
-    DrawCustomCursor(mouse);
+    // Cursor blink
+    cursorBlink += dt;
+    if (cursorBlink > 0.5) {
+      cursorBlink = 0;
+      cursorVisible = !cursorVisible;
+    }
 
-    EndDrawing();
+    int w = window.getWidth();
+    int h = window.getHeight();
+
+    window.beginFrame();
+    cairo_t *cr = window.getCairo();
+
+    // Dark terminal background
+    Renderer::fillRect(cr, {0, 0, (double)w, (double)h}, Color(20, 20, 25));
+
+    // Title bar
+    Renderer::fillRect(cr, {0, 0, (double)w, 28}, Color(30, 30, 35));
+
+    TextStyle titleStyle;
+    titleStyle.fontSize = 12;
+    titleStyle.fontFamily = "monospace";
+    titleStyle.color = Color(200, 200, 200);
+    Fonts.drawText(cr, "Terminal", 12, 7, titleStyle);
+
+    // Terminal content
+    TextStyle textStyle;
+    textStyle.fontSize = 13;
+    textStyle.fontFamily = "monospace";
+    textStyle.color = Color(0, 255, 100);
+
+    double y = 40;
+
+    // Show last N lines that fit
+    int maxLines = (h - 50) / 18;
+    int startLine = std::max(0, (int)lines.size() - maxLines + 1);
+
+    for (int i = startLine; i < (int)lines.size(); i++) {
+      Fonts.drawText(cr, lines[i], 10, y, textStyle);
+      y += 18;
+    }
+
+    // Current input line
+    std::string inputLine = prompt + currentInput;
+    Fonts.drawText(cr, inputLine, 10, y, textStyle);
+
+    // Blinking cursor
+    if (cursorVisible) {
+      TextMetrics metrics = Fonts.measureText(cr, inputLine, textStyle);
+      Renderer::fillRect(cr, {10 + metrics.width, y, 8, 16},
+                         Color(0, 255, 100));
+    }
+
+    int mx, my;
+    SDL_GetMouseState(&mx, &my);
+    drawCursor(cr, mx, my);
+
+    window.endFrame();
   }
 
-  ShowCursor();
-  CloseWindow();
+  SDL_StopTextInput();
+
   return 0;
 }

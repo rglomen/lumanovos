@@ -1,121 +1,143 @@
-#include "libs/ui/ui.h"
+// LumanovOS Browser Launcher
+
+#include "libs/animation/animator.h"
+#include "libs/core/event.h"
+#include "libs/core/window.h"
+#include "libs/text/font_manager.h"
+#include "libs/theme/theme.h"
+#include "libs/ui/button.h"
+#include "libs/ui/textbox.h"
+
+
 #include <cstdlib>
-#include <cstring>
 #include <string>
 
-std::string urlInput;
+using namespace LUI;
 
-void DrawCustomCursor(Vector2 pos) {
-  DrawTriangle(pos, {pos.x, pos.y + 18}, {pos.x + 12, pos.y + 12}, WHITE);
-  DrawLineEx(pos, {pos.x, pos.y + 18}, 1.5f, BLACK);
-  DrawLineEx(pos, {pos.x + 12, pos.y + 12}, 1.5f, BLACK);
-  DrawLineEx({pos.x, pos.y + 18}, {pos.x + 12, pos.y + 12}, 1.5f, BLACK);
+void drawCursor(cairo_t *cr, double x, double y) {
+  cairo_save(cr);
+  cairo_translate(cr, x, y);
+  cairo_move_to(cr, 0, 0);
+  cairo_line_to(cr, 0, 18);
+  cairo_line_to(cr, 6, 12);
+  cairo_line_to(cr, 12, 12);
+  cairo_close_path(cr);
+  cairo_set_source_rgb(cr, 1, 1, 1);
+  cairo_fill_preserve(cr);
+  cairo_set_source_rgb(cr, 0, 0, 0);
+  cairo_set_line_width(cr, 1.5);
+  cairo_stroke(cr);
+  cairo_restore(cr);
 }
 
 int main() {
-  SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
-  InitWindow(550, 400, "Web Tarayici");
-  SetTargetFPS(60);
-  HideCursor();
-  LUI::SetTheme(true);
+  Window window;
+  WindowConfig config;
+  config.width = 500;
+  config.height = 200;
+  config.title = "Web Tarayıcı";
 
-  char urlText[512] = "";
-  bool urlFocused = true;
+  if (!window.create(config))
+    return 1;
+  SDL_ShowCursor(SDL_DISABLE);
 
-  const char *quickLinks[][2] = {
-      {"Google", "https://www.google.com"},
-      {"YouTube", "https://www.youtube.com"},
-      {"GitHub", "https://www.github.com"},
-      {"Wikipedia", "https://www.wikipedia.org"},
-      {"Reddit", "https://www.reddit.com"},
-      {"Twitter", "https://www.twitter.com"},
+  Fonts.init(window.getCairo());
+
+  auto urlBox = std::make_shared<TextBox>();
+  urlBox->setText("https://www.google.com");
+  urlBox->setPlaceholder("URL girin...");
+
+  auto goButton = std::make_shared<Button>("Aç");
+  goButton->setStyle(ButtonStyle::Primary);
+
+  std::string statusMessage;
+
+  goButton->onClick = [&]() {
+    std::string url = urlBox->getText();
+    if (!url.empty()) {
+      std::string cmd = "firefox \"" + url + "\" &";
+      int result = system(cmd.c_str());
+      if (result == 0) {
+        statusMessage = "Firefox açılıyor...";
+      } else {
+        statusMessage = "Firefox bulunamadı, chromium deneniyor...";
+        cmd = "chromium \"" + url + "\" &";
+        system(cmd.c_str());
+      }
+    }
   };
-  const int linkCount = 6;
 
-  while (!WindowShouldClose()) {
-    Vector2 mouse = GetMousePosition();
-    int w = GetScreenWidth();
-    int h = GetScreenHeight();
+  urlBox->onEnter = [&]() { goButton->onClick(); };
 
-    BeginDrawing();
-    ClearBackground(LUI::currentTheme->windowBg);
+  Uint32 lastTime = SDL_GetTicks();
 
-    LUI::WindowResult winResult =
-        LUI::DrawWindowFrame({0, 0, (float)w, (float)h}, "Web Tarayıcı", true);
-    if (winResult.closeClicked)
-      break;
+  while (window.isOpen()) {
+    Uint32 currentTime = SDL_GetTicks();
+    double dt = (currentTime - lastTime) / 1000.0;
+    lastTime = currentTime;
 
-    float y = 50;
-
-    // URL Bar
-    DrawText("URL:", 15, y + 5, 14, LUI::currentTheme->text);
-
-    Rectangle urlBar = {60, y, (float)w - 140, 30};
-    if (LUI::TextBox(urlBar, urlText, sizeof(urlText), &urlFocused)) {
-      // Enter basıldı
-      std::string url = urlText;
-      if (!url.empty()) {
-        if (url.find("http") == std::string::npos) {
-          url = "https://" + url;
-        }
-        std::string cmd = "firefox '" + url + "' &";
-        system(cmd.c_str());
-      }
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+      window.handleEvent(event);
+      Input::handleEvent(event);
+      urlBox->handleEvent(event);
+      goButton->handleEvent(event);
     }
 
-    if (LUI::Button({(float)w - 75, y, 60, 30}, "Git")) {
-      std::string url = urlText;
-      if (!url.empty()) {
-        if (url.find("http") == std::string::npos) {
-          url = "https://" + url;
-        }
-        std::string cmd = "firefox '" + url + "' &";
-        system(cmd.c_str());
-      }
+    Input::update();
+    Animate.update(dt);
+    urlBox->update(dt);
+    goButton->update(dt);
+
+    int w = window.getWidth();
+    int h = window.getHeight();
+
+    urlBox->setBounds({20, 80, (double)w - 120, 40});
+    goButton->setBounds({(double)w - 90, 80, 70, 40});
+
+    window.beginFrame();
+    cairo_t *cr = window.getCairo();
+
+    // Background
+    Renderer::fillRect(cr, {0, 0, (double)w, (double)h}, CurrentTheme.windowBg);
+
+    // Title bar
+    Renderer::fillRect(cr, {0, 0, (double)w, 32}, CurrentTheme.windowHeader);
+
+    TextStyle titleStyle;
+    titleStyle.fontSize = 14;
+    titleStyle.fontFamily = "Sans";
+    titleStyle.weight = FontWeight::Medium;
+    titleStyle.color = CurrentTheme.textPrimary;
+    Fonts.drawText(cr, "Web Tarayıcı", 15, 8, titleStyle);
+
+    // Instructions
+    TextStyle infoStyle;
+    infoStyle.fontSize = 13;
+    infoStyle.fontFamily = "Sans";
+    infoStyle.color = CurrentTheme.textSecondary;
+    Fonts.drawText(cr, "Web adresi girin ve Firefox'ta açın:", 20, 50,
+                   infoStyle);
+
+    urlBox->draw(cr);
+    goButton->draw(cr);
+
+    // Status message
+    if (!statusMessage.empty()) {
+      TextStyle statusStyle;
+      statusStyle.fontSize = 12;
+      statusStyle.fontFamily = "Sans";
+      statusStyle.color = CurrentTheme.success;
+      Fonts.drawText(cr, statusMessage, 20, 140, statusStyle);
     }
 
-    y += 50;
-    LUI::Separator(15, y, w - 30);
-    y += 20;
+    int mx, my;
+    SDL_GetMouseState(&mx, &my);
+    drawCursor(cr, mx, my);
 
-    // Hızlı Erişim
-    DrawText("Hızlı Erişim", 15, y, 18, LUI::currentTheme->text);
-    y += 35;
-
-    for (int i = 0; i < linkCount; i++) {
-      int col = i % 2;
-      int row = i / 2;
-      Rectangle btn = {15.0f + col * 260, y + row * 45, 250, 40};
-
-      if (LUI::Button(btn, quickLinks[i][0])) {
-        std::string cmd = "firefox '" + std::string(quickLinks[i][1]) + "' &";
-        system(cmd.c_str());
-      }
-    }
-
-    y += 150;
-    LUI::Separator(15, y, w - 30);
-    y += 20;
-
-    // Bilgi
-    DrawText("LumanovOS Web Tarayıcı", 15, y, 16, LUI::currentTheme->text);
-    y += 30;
-    DrawText("URL girin ve 'Git' butonuna basın", 15, y, 13,
-             LUI::currentTheme->textDim);
-    y += 20;
-    DrawText("veya hızlı erişim butonlarını kullanın.", 15, y, 13,
-             LUI::currentTheme->textDim);
-    y += 30;
-    DrawText("* Harici Firefox tarayicisi acilacaktir", 15, y, 12,
-             LUI::currentTheme->textDim);
-
-    // Mouse imleci
-    DrawCustomCursor(mouse);
-
-    EndDrawing();
+    window.endFrame();
+    Input::endFrame();
   }
 
-  ShowCursor();
-  CloseWindow();
   return 0;
 }

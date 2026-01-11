@@ -1,32 +1,61 @@
-#include "libs/ui/ui.h"
+// LumanovOS Files - File Manager Application
+
+#include "libs/animation/animator.h"
+#include "libs/core/event.h"
+#include "libs/core/window.h"
+#include "libs/text/font_manager.h"
+#include "libs/theme/theme.h"
+#include "libs/ui/button.h"
+#include "libs/ui/label.h"
+#include "libs/ui/listview.h"
+#include "libs/ui/panel.h"
+#include "libs/ui/widget.h"
+
+
 #include <algorithm>
-#include <cstring>
 #include <dirent.h>
 #include <string>
+#include <sys/stat.h>
 #include <vector>
+
+
+using namespace LUI;
 
 struct FileEntry {
   std::string name;
   bool isDir;
+  size_t size;
 };
 
-std::vector<FileEntry> GetDirectoryContents(const std::string &path) {
+std::vector<FileEntry> getDirectoryContents(const std::string &path) {
   std::vector<FileEntry> items;
   DIR *dir = opendir(path.c_str());
+
   if (dir) {
     struct dirent *ent;
     while ((ent = readdir(dir)) != nullptr) {
       if (strcmp(ent->d_name, ".") == 0)
         continue;
+
       FileEntry entry;
       entry.name = ent->d_name;
-      entry.isDir = (ent->d_type == DT_DIR);
+      entry.isDir = ent->d_type == DT_DIR;
+      entry.size = 0;
+
+      if (!entry.isDir) {
+        std::string fullPath = path + "/" + entry.name;
+        struct stat st;
+        if (stat(fullPath.c_str(), &st) == 0) {
+          entry.size = st.st_size;
+        }
+      }
+
       items.push_back(entry);
     }
     closedir(dir);
   }
 
-  // Dizinleri önce sırala
+  // Sort: directories first, then by name
   std::sort(items.begin(), items.end(),
             [](const FileEntry &a, const FileEntry &b) {
               if (a.isDir != b.isDir)
@@ -37,123 +66,159 @@ std::vector<FileEntry> GetDirectoryContents(const std::string &path) {
   return items;
 }
 
-void DrawCustomCursor(Vector2 pos) {
-  DrawTriangle(pos, {pos.x, pos.y + 18}, {pos.x + 12, pos.y + 12}, WHITE);
-  DrawLineEx(pos, {pos.x, pos.y + 18}, 1.5f, BLACK);
-  DrawLineEx(pos, {pos.x + 12, pos.y + 12}, 1.5f, BLACK);
-  DrawLineEx({pos.x, pos.y + 18}, {pos.x + 12, pos.y + 12}, 1.5f, BLACK);
+void drawCursor(cairo_t *cr, double x, double y) {
+  cairo_save(cr);
+  cairo_translate(cr, x, y);
+  cairo_move_to(cr, 0, 0);
+  cairo_line_to(cr, 0, 18);
+  cairo_line_to(cr, 6, 12);
+  cairo_line_to(cr, 12, 12);
+  cairo_close_path(cr);
+  cairo_set_source_rgb(cr, 1, 1, 1);
+  cairo_fill_preserve(cr);
+  cairo_set_source_rgb(cr, 0, 0, 0);
+  cairo_set_line_width(cr, 1.5);
+  cairo_stroke(cr);
+  cairo_restore(cr);
 }
 
 int main() {
-  SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
-  InitWindow(700, 500, "Dosya Yoneticisi");
-  SetTargetFPS(60);
-  HideCursor();
-  LUI::SetTheme(true);
+  Window window;
+  WindowConfig config;
+  config.width = 700;
+  config.height = 500;
+  config.title = "Dosya Yöneticisi";
+
+  if (!window.create(config))
+    return 1;
+  SDL_ShowCursor(SDL_DISABLE);
+
+  Fonts.init(window.getCairo());
 
   std::string currentPath = "/home";
-  std::vector<FileEntry> files = GetDirectoryContents(currentPath);
-  int selectedIndex = -1;
-  float scrollY = 0;
+  auto files = getDirectoryContents(currentPath);
 
-  while (!WindowShouldClose()) {
-    Vector2 mouse = GetMousePosition();
-    int w = GetScreenWidth();
-    int h = GetScreenHeight();
+  auto listView = std::make_shared<ListView>();
 
-    BeginDrawing();
-    ClearBackground(LUI::currentTheme->windowBg);
+  auto refreshList = [&]() {
+    listView->clearItems();
+    for (const auto &file : files) {
+      ListItem item;
+      item.text = file.name;
+      item.icon = file.isDir ? "📁" : "📄";
+      item.iconColor =
+          file.isDir ? Color(0, 122, 255) : CurrentTheme.textSecondary;
+      listView->addItem(item);
+    }
+  };
+  refreshList();
 
-    // Başlık çubuğu
-    LUI::WindowResult winResult = LUI::DrawWindowFrame(
-        {0, 0, (float)w, (float)h}, "Dosya Yöneticisi", true);
-    if (winResult.closeClicked)
-      break;
+  listView->onItemDoubleClicked = [&](int index) {
+    if (index >= 0 && index < (int)files.size()) {
+      const FileEntry &entry = files[index];
+      if (entry.isDir) {
+        if (entry.name == "..") {
+          size_t pos = currentPath.find_last_of('/');
+          if (pos == 0)
+            currentPath = "/";
+          else
+            currentPath = currentPath.substr(0, pos);
+        } else {
+          if (currentPath == "/")
+            currentPath = "/" + entry.name;
+          else
+            currentPath = currentPath + "/" + entry.name;
+        }
+        files = getDirectoryContents(currentPath);
+        refreshList();
+      }
+    }
+  };
 
-    // Yol gösterici
-    DrawRectangle(0, 32, w, 35, LUI::currentTheme->panelBg);
-    DrawText(currentPath.c_str(), 15, 42, 14, LUI::currentTheme->text);
+  Uint32 lastTime = SDL_GetTicks();
 
-    // Geri butonu
+  while (window.isOpen()) {
+    Uint32 currentTime = SDL_GetTicks();
+    double dt = (currentTime - lastTime) / 1000.0;
+    lastTime = currentTime;
+
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+      window.handleEvent(event);
+      Input::handleEvent(event);
+      listView->handleEvent(event);
+    }
+
+    Input::update();
+    Animate.update(dt);
+    listView->update(dt);
+
+    int w = window.getWidth();
+    int h = window.getHeight();
+    listView->setBounds({10, 70, (double)w - 20, (double)h - 80});
+
+    window.beginFrame();
+    cairo_t *cr = window.getCairo();
+
+    // Background
+    Renderer::fillRect(cr, {0, 0, (double)w, (double)h}, CurrentTheme.windowBg);
+
+    // Title bar area
+    Renderer::fillRect(cr, {0, 0, (double)w, 32}, CurrentTheme.windowHeader);
+
+    TextStyle titleStyle;
+    titleStyle.fontSize = 14;
+    titleStyle.fontFamily = "Sans";
+    titleStyle.weight = FontWeight::Medium;
+    titleStyle.color = CurrentTheme.textPrimary;
+    Fonts.drawText(cr, "Dosya Yöneticisi", 15, 8, titleStyle);
+
+    // Path bar
+    Renderer::fillRect(cr, {0, 32, (double)w, 35}, CurrentTheme.panelBg);
+
+    TextStyle pathStyle;
+    pathStyle.fontSize = 13;
+    pathStyle.fontFamily = "Sans";
+    pathStyle.color = CurrentTheme.textSecondary;
+    Fonts.drawText(cr, currentPath, 15, 42, pathStyle);
+
+    // Back button
     if (currentPath != "/") {
-      Rectangle backBtn = {(float)w - 80, 38, 70, 25};
-      if (LUI::Button(backBtn, "< Geri")) {
+      Rect backBtn = {(double)w - 80, 38, 70, 25};
+      bool hover = backBtn.contains(Input::mouseX(), Input::mouseY());
+
+      Renderer::fillRoundedRect(cr, backBtn, 4,
+                                hover ? CurrentTheme.surfaceHover
+                                      : CurrentTheme.surface);
+
+      TextStyle btnStyle;
+      btnStyle.fontSize = 12;
+      btnStyle.fontFamily = "Sans";
+      btnStyle.color = CurrentTheme.textPrimary;
+      btnStyle.align = TextAlign::Center;
+      btnStyle.valign = TextVAlign::Middle;
+      Fonts.drawTextInRect(cr, "< Geri", backBtn, btnStyle);
+
+      if (hover && Input::mousePressed(MouseButton::Left)) {
         size_t pos = currentPath.find_last_of('/');
         if (pos == 0)
           currentPath = "/";
         else
           currentPath = currentPath.substr(0, pos);
-        files = GetDirectoryContents(currentPath);
-        selectedIndex = -1;
-        scrollY = 0;
+        files = getDirectoryContents(currentPath);
+        refreshList();
       }
     }
 
-    // Dosya listesi
-    Rectangle listArea = {10, 75, (float)w - 20, (float)h - 85};
-    DrawRectangleRec(listArea, LUI::currentTheme->background);
+    listView->draw(cr);
 
-    float itemH = 32;
-    int visibleItems = listArea.height / itemH;
+    int mx, my;
+    SDL_GetMouseState(&mx, &my);
+    drawCursor(cr, mx, my);
 
-    // Scroll
-    int wheel = GetMouseWheelMove();
-    scrollY -= wheel * 3;
-    scrollY = LUI::Clamp(scrollY, 0,
-                         std::max(0.0f, (float)files.size() - visibleItems));
-
-    for (int i = 0; i < visibleItems && (i + (int)scrollY) < (int)files.size();
-         i++) {
-      int idx = i + (int)scrollY;
-      FileEntry &entry = files[idx];
-
-      Rectangle itemRect = {listArea.x + 5, listArea.y + 5 + i * itemH,
-                            listArea.width - 10, itemH - 2};
-
-      const char *icon = entry.isDir ? "📁" : "📄";
-      bool selected = (idx == selectedIndex);
-
-      if (LUI::ListItem(itemRect, entry.name.c_str(), selected, icon)) {
-        if (entry.isDir) {
-          // Dizine gir
-          if (entry.name == "..") {
-            size_t pos = currentPath.find_last_of('/');
-            if (pos == 0)
-              currentPath = "/";
-            else
-              currentPath = currentPath.substr(0, pos);
-          } else {
-            if (currentPath == "/")
-              currentPath = "/" + entry.name;
-            else
-              currentPath = currentPath + "/" + entry.name;
-          }
-          files = GetDirectoryContents(currentPath);
-          selectedIndex = -1;
-          scrollY = 0;
-        } else {
-          selectedIndex = idx;
-        }
-      }
-    }
-
-    // Scroll bar
-    if (files.size() > (size_t)visibleItems) {
-      float scrollBarH = listArea.height * visibleItems / files.size();
-      float scrollBarY =
-          listArea.y + (scrollY / files.size()) * listArea.height;
-      DrawRectangleRounded(
-          {listArea.x + listArea.width - 8, scrollBarY, 6, scrollBarH}, 0.5f, 8,
-          LUI::currentTheme->accent);
-    }
-
-    // Mouse imleci
-    DrawCustomCursor(mouse);
-
-    EndDrawing();
+    window.endFrame();
+    Input::endFrame();
   }
 
-  ShowCursor();
-  CloseWindow();
   return 0;
 }

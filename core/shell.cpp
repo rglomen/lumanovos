@@ -1,196 +1,293 @@
-#include "../libs/ui/ui.h"
+// LumanovOS Desktop Shell
+// SDL2 + Cairo + Pango based desktop environment
+
+#include "libs/animation/animator.h"
+#include "libs/core/event.h"
+#include "libs/core/renderer.h"
+#include "libs/core/window.h"
+#include "libs/graphics/cairo_utils.h"
+#include "libs/text/font_manager.h"
+#include "libs/theme/theme.h"
+#include "libs/ui/button.h"
+#include "libs/ui/dock.h"
+#include "libs/ui/label.h"
+#include "libs/ui/panel.h"
+#include "libs/ui/widget.h"
+
+
 #include <cstdlib>
-#include <cstring>
+#include <iostream>
+#include <memory>
 
-// ============================================================================
-// UYGULAMA TİPLERİ
-// ============================================================================
-enum AppType {
-  APP_FILES,
-  APP_SETTINGS,
-  APP_TERMINAL,
-  APP_NOTEPAD,
-  APP_BROWSER,
-  APP_MONITOR
-};
 
-const char *appPaths[] = {
-    "./apps/files/files",       "./apps/settings/settings",
-    "./apps/terminal/terminal", "./apps/notepad/notepad",
-    "./apps/browser/browser",   "./apps/monitor/monitor"};
+using namespace LUI;
 
-// ============================================================================
-// GLOBAL DURUM
-// ============================================================================
+// Application paths
+const char *appPaths[] = {"./bin/apps/files",    "./bin/apps/settings",
+                          "./bin/apps/terminal", "./bin/apps/notepad",
+                          "./bin/apps/browser",  "./bin/apps/monitor"};
+
+// Global state
 bool showSystemMenu = false;
-Texture2D wallpaper = {0};
+Image wallpaper;
+double menuAnimY = 0;
 
-// Dock iconları - basit ve net semboller
-LUI::DockItem dockItems[] = {
-    {"Dosyalar", "F", {0, 122, 255, 255}, false, 0},
-    {"Ayarlar", "S", {142, 142, 147, 255}, false, 0},
-    {"Terminal", ">", {40, 40, 45, 255}, false, 0},
-    {"Notepad", "N", {255, 204, 0, 255}, false, 0},
-    {"Tarayici", "W", {255, 87, 51, 255}, false, 0},
-    {"Monitor", "M", {76, 175, 80, 255}, false, 0},
+// System menu panel
+class SystemMenu : public Panel {
+public:
+  SystemMenu() {
+    setStyle(PanelStyle::Raised);
+    setHasShadow(true);
+    setBounds({0, 0, 200, 180});
+
+    double y = 10;
+
+    // Theme toggle
+    auto themeBtn = std::make_shared<Button>(
+        ThemeManager::instance().isDark() ? "Açık Tema" : "Koyu Tema");
+    themeBtn->setBounds({10, y, 180, 36});
+    themeBtn->setStyle(ButtonStyle::Ghost);
+    themeBtn->onClick = [this, themeBtn]() {
+      ThemeManager::instance().toggleDarkMode();
+      themeBtn->setText(ThemeManager::instance().isDark() ? "Açık Tema"
+                                                          : "Koyu Tema");
+    };
+    addChild(themeBtn);
+    y += 40;
+
+    // Settings
+    auto settingsBtn = std::make_shared<Button>("Ayarlar");
+    settingsBtn->setBounds({10, y, 180, 36});
+    settingsBtn->setStyle(ButtonStyle::Ghost);
+    settingsBtn->onClick = []() { system("./bin/apps/settings &"); };
+    addChild(settingsBtn);
+    y += 44;
+
+    // Separator
+    y += 10;
+
+    // Restart
+    auto restartBtn = std::make_shared<Button>("Yeniden Başlat");
+    restartBtn->setBounds({10, y, 180, 36});
+    restartBtn->setStyle(ButtonStyle::Ghost);
+    restartBtn->onClick = []() { system("sudo reboot"); };
+    addChild(restartBtn);
+    y += 40;
+
+    // Shutdown
+    auto shutdownBtn = std::make_shared<Button>("Kapat");
+    shutdownBtn->setBounds({10, y, 180, 36});
+    shutdownBtn->setStyle(ButtonStyle::Danger);
+    shutdownBtn->onClick = []() { system("sudo poweroff"); };
+    addChild(shutdownBtn);
+  }
 };
-const int dockItemCount = 6;
 
-// ============================================================================
-// MOUSE İMLECİ
-// ============================================================================
-void DrawCustomCursor(Vector2 pos) {
-  // Modern ok imleci - beyaz dolgu, siyah kenar
-  DrawTriangle(pos, {pos.x, pos.y + 18}, {pos.x + 12, pos.y + 12}, WHITE);
-  DrawTriangle(pos, {pos.x + 1, pos.y + 1}, {pos.x + 12, pos.y + 12},
-               Fade(BLACK, 0.3f));
-  DrawLineEx(pos, {pos.x, pos.y + 18}, 1.5f, BLACK);
-  DrawLineEx(pos, {pos.x + 12, pos.y + 12}, 1.5f, BLACK);
-  DrawLineEx({pos.x, pos.y + 18}, {pos.x + 12, pos.y + 12}, 1.5f, BLACK);
+// Mouse cursor drawing
+void drawCursor(cairo_t *cr, double x, double y) {
+  // Modern pointer cursor
+  cairo_save(cr);
+  cairo_translate(cr, x, y);
+
+  // Shadow
+  cairo_move_to(cr, 2, 2);
+  cairo_line_to(cr, 2, 20);
+  cairo_line_to(cr, 8, 14);
+  cairo_line_to(cr, 14, 14);
+  cairo_close_path(cr);
+  cairo_set_source_rgba(cr, 0, 0, 0, 0.3);
+  cairo_fill(cr);
+
+  // White fill
+  cairo_move_to(cr, 0, 0);
+  cairo_line_to(cr, 0, 18);
+  cairo_line_to(cr, 6, 12);
+  cairo_line_to(cr, 12, 12);
+  cairo_close_path(cr);
+  cairo_set_source_rgb(cr, 1, 1, 1);
+  cairo_fill_preserve(cr);
+
+  // Black outline
+  cairo_set_source_rgb(cr, 0, 0, 0);
+  cairo_set_line_width(cr, 1.5);
+  cairo_stroke(cr);
+
+  cairo_restore(cr);
 }
 
-// ============================================================================
-// FONKSİYONLAR
-// ============================================================================
-void LaunchApp(AppType app) {
-  char cmd[256];
-  snprintf(cmd, sizeof(cmd), "%s &", appPaths[app]);
-  system(cmd);
-  dockItems[app].isRunning = true;
-}
+void loadWallpaper() {
+  const char *paths[] = {"assets/wallpapers/default.png",
+                         "assets/wallpapers/default.jpg", "images/1.jpg",
+                         "images/default.jpg"};
 
-void DrawSystemMenu() {
-  int w = GetScreenWidth();
-  Vector2 mouse = GetMousePosition();
-
-  Rectangle menuRect = {(float)w - 220, 32, 210, 200};
-  DrawRectangleRounded(menuRect, 0.1f, 10, LUI::currentTheme->windowBg);
-  DrawRectangleRoundedLines(menuRect, 0.1f, 10, LUI::currentTheme->border);
-
-  float y = menuRect.y + 10;
-
-  // Tema değiştir
-  Rectangle themeBtn = {menuRect.x + 10, y, 190, 36};
-  if (LUI::ListItem(themeBtn,
-                    LUI::isDarkTheme ? "Acik Temaya Gec" : "Koyu Temaya Gec",
-                    false, "T")) {
-    LUI::SetTheme(!LUI::isDarkTheme);
-  }
-  y += 40;
-
-  // Ayarları aç
-  Rectangle settingsBtn = {menuRect.x + 10, y, 190, 36};
-  if (LUI::ListItem(settingsBtn, "Tum Ayarlar", false, "S")) {
-    LaunchApp(APP_SETTINGS);
-    showSystemMenu = false;
-  }
-  y += 44;
-
-  LUI::Separator(menuRect.x + 10, y, 190);
-  y += 10;
-
-  // Yeniden başlat
-  Rectangle restartBtn = {menuRect.x + 10, y, 190, 36};
-  if (LUI::ListItem(restartBtn, "Yeniden Baslat", false, "R")) {
-    system("echo 120820 | sudo -S reboot");
-  }
-  y += 40;
-
-  // Kapat
-  Rectangle shutdownBtn = {menuRect.x + 10, y, 190, 36};
-  if (LUI::ListItem(shutdownBtn, "Sistemi Kapat", false, "X")) {
-    system("echo 120820 | sudo -S poweroff");
-  }
-
-  // Menü dışına tıklanırsa kapat
-  if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON) &&
-      !CheckCollisionPointRec(mouse, menuRect)) {
-    showSystemMenu = false;
-  }
-}
-
-void LoadWallpaper() {
-  const char *paths[] = {
-      "assets/wallpapers/default.png", "assets/wallpapers/default.jpg",
-      "assets/wallpapers/1.jpg", "images/1.jpg", "images/default.jpg"};
-
-  for (int i = 0; i < 5; i++) {
-    if (FileExists(paths[i])) {
-      wallpaper = LoadTexture(paths[i]);
-      break;
+  for (const char *path : paths) {
+    if (wallpaper.loadFromFile(path)) {
+      std::cout << "Wallpaper loaded: " << path << std::endl;
+      return;
     }
   }
+  std::cout << "No wallpaper found, using gradient" << std::endl;
 }
 
-// ============================================================================
-// MAIN
-// ============================================================================
 int main() {
-  SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
-  InitWindow(1280, 800, "LumanovOS Desktop");
-  SetTargetFPS(60);
+  // Create window
+  Window window;
+  WindowConfig config;
+  config.width = 1280;
+  config.height = 800;
+  config.title = "LumanovOS Desktop";
+  config.vsync = true;
 
-  // Sistem mouse'unu gizle
-  HideCursor();
+  if (!window.create(config)) {
+    std::cerr << "Failed to create window!" << std::endl;
+    return 1;
+  }
 
-  // Tema ayarla
-  LUI::SetTheme(true);
+  // Hide system cursor
+  SDL_ShowCursor(SDL_DISABLE);
 
-  // Wallpaper yükle
-  LoadWallpaper();
+  // Initialize font manager
+  Fonts.init(window.getCairo());
 
-  // Ana döngü
-  while (!WindowShouldClose()) {
-    Vector2 mouse = GetMousePosition();
-    int w = GetScreenWidth();
-    int h = GetScreenHeight();
+  // Load wallpaper
+  loadWallpaper();
 
-    BeginDrawing();
+  // Create UI components
+  auto topPanel = std::make_shared<TopPanel>();
+  topPanel->setBounds({0, 0, (double)window.getWidth(), 28});
+  topPanel->setSystemName("LumanovOS");
 
-    // Arkaplan
-    if (wallpaper.id > 0) {
-      DrawTexturePro(wallpaper,
-                     {0, 0, (float)wallpaper.width, (float)wallpaper.height},
-                     {0, 0, (float)w, (float)h}, {0, 0}, 0, WHITE);
-    } else {
-      // Gradient arkaplan
-      for (int i = 0; i < h; i++) {
-        float t = (float)i / h;
-        Color c = {(unsigned char)(20 + t * 10), (unsigned char)(22 + t * 15),
-                   (unsigned char)(30 + t * 20), 255};
-        DrawLine(0, i, w, i, c);
+  auto dock = std::make_shared<Dock>();
+
+  // Add dock items
+  dock->addItem({"Dosyalar", "F", Color(0, 122, 255)});
+  dock->addItem({"Ayarlar", "S", Color(142, 142, 147)});
+  dock->addItem({"Terminal", ">", Color(40, 40, 45)});
+  dock->addItem({"Notepad", "N", Color(255, 204, 0)});
+  dock->addItem({"Tarayıcı", "W", Color(255, 87, 51)});
+  dock->addItem({"Monitor", "M", Color(76, 175, 80)});
+
+  dock->onItemClicked = [&dock](int index) {
+    system((std::string(appPaths[index]) + " &").c_str());
+    dock->setItemRunning(index, true);
+    dock->bounceItem(index);
+  };
+
+  auto systemMenu = std::make_shared<SystemMenu>();
+
+  topPanel->onSystemMenuClicked = [&showSystemMenu]() {
+    showSystemMenu = !showSystemMenu;
+    Animate.animate(&menuAnimY, showSystemMenu ? 1.0 : 0.0, 0.2,
+                    Easing::outQuad);
+  };
+
+  // Event handler
+  EventHandler events;
+
+  // Main loop
+  Uint32 lastTime = SDL_GetTicks();
+
+  while (window.isOpen()) {
+    // Calculate delta time
+    Uint32 currentTime = SDL_GetTicks();
+    double dt = (currentTime - lastTime) / 1000.0;
+    lastTime = currentTime;
+
+    // Handle events
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+      window.handleEvent(event);
+      events.processEvent(event);
+      Input::handleEvent(event);
+
+      // Pass events to UI
+      topPanel->handleEvent(event);
+      dock->handleEvent(event);
+
+      if (showSystemMenu) {
+        systemMenu->handleEvent(event);
+
+        // Close menu on click outside
+        if (event.type == SDL_MOUSEBUTTONDOWN) {
+          int mx = event.button.x;
+          int my = event.button.y;
+          Rect menuBounds = systemMenu->getAbsoluteBounds();
+          if (!menuBounds.contains(mx, my)) {
+            showSystemMenu = false;
+            Animate.animate(&menuAnimY, 0.0, 0.15);
+          }
+        }
       }
     }
 
-    // Üst panel
-    bool menuClicked = false;
-    LUI::DrawTopPanel("LumanovOS", &menuClicked);
-    if (menuClicked)
-      showSystemMenu = !showSystemMenu;
+    // Update
+    Input::update();
+    Animate.update(dt);
 
-    // Dock
-    int clickedApp = -1;
-    LUI::DrawDock(dockItems, dockItemCount, &clickedApp);
-    if (clickedApp >= 0) {
-      LaunchApp((AppType)clickedApp);
+    topPanel->update(dt);
+    dock->update(dt);
+    systemMenu->update(dt);
+
+    // Update layout based on window size
+    int w = window.getWidth();
+    int h = window.getHeight();
+
+    topPanel->setBounds({0, 0, (double)w, 28});
+    dock->setBounds({0, (double)h - 80, (double)w, 80});
+    systemMenu->setBounds({(double)w - 210, 30, 200, 180});
+
+    // Begin frame
+    window.beginFrame();
+    cairo_t *cr = window.getCairo();
+
+    // Draw wallpaper or gradient
+    if (wallpaper.isLoaded()) {
+      wallpaper.drawScaled(cr, {0, 0, (double)w, (double)h}, false);
+    } else {
+      // Gradient background
+      cairo_pattern_t *gradient = cairo_pattern_create_linear(0, 0, 0, h);
+      if (CurrentTheme.isDark) {
+        cairo_pattern_add_color_stop_rgb(gradient, 0, 0.1, 0.1, 0.15);
+        cairo_pattern_add_color_stop_rgb(gradient, 1, 0.05, 0.05, 0.08);
+      } else {
+        cairo_pattern_add_color_stop_rgb(gradient, 0, 0.9, 0.9, 0.95);
+        cairo_pattern_add_color_stop_rgb(gradient, 1, 0.8, 0.85, 0.9);
+      }
+      cairo_rectangle(cr, 0, 0, w, h);
+      cairo_set_source(cr, gradient);
+      cairo_fill(cr);
+      cairo_pattern_destroy(gradient);
     }
 
-    // Sistem menüsü
-    if (showSystemMenu) {
-      DrawSystemMenu();
+    // Draw UI components
+    topPanel->draw(cr);
+    dock->draw(cr);
+
+    // System menu with animation
+    if (menuAnimY > 0.01) {
+      cairo_save(cr);
+      Rect menuBounds = systemMenu->getBounds();
+      cairo_translate(cr, 0, -menuBounds.height * (1 - menuAnimY));
+
+      double alpha = menuAnimY;
+      cairo_push_group(cr);
+      systemMenu->draw(cr);
+      cairo_pop_group_to_source(cr);
+      cairo_paint_with_alpha(cr, alpha);
+
+      cairo_restore(cr);
     }
 
-    // Özel mouse imleci (en son çiz)
-    DrawCustomCursor(mouse);
+    // Draw custom cursor
+    int mx, my;
+    SDL_GetMouseState(&mx, &my);
+    drawCursor(cr, mx, my);
 
-    EndDrawing();
+    // End frame
+    window.endFrame();
+
+    Input::endFrame();
   }
-
-  // Temizlik
-  ShowCursor();
-  if (wallpaper.id > 0)
-    UnloadTexture(wallpaper);
-  CloseWindow();
 
   return 0;
 }

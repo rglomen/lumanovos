@@ -1,64 +1,69 @@
 # LumanovOS Desktop Environment
 
-Modern, modüler masaüstü ortamı. Raylib ile geliştirildi.
+Modern, modüler masaüstü ortamı. **SDL2 + Cairo + Pango** ile geliştirildi.
 
 ![LumanovOS Logo](assets/logo.png)
 
 ## 🌟 Özellikler
 
+- **Modern Teknoloji Stack**: SDL2 + Cairo + Pango (Raylib'den geçiş)
+- **Profesyonel Font Rendering**: Pango ile mükemmel Türkçe karakter desteği
+- **Animasyonlu UI**: Yumuşak easing fonksiyonları ve spring physics
 - **Modüler Mimari**: Her uygulama ayrı binary olarak çalışır
 - **Ortak UI Kütüphanesi**: Tutarlı tasarım ve tema desteği
-- **Koyu/Açık Tema**: Kullanıcı tercihine göre değiştirilebilir
-- **Özel Mouse İmleci**: Tüm uygulamalarda tutarlı görünüm
+- **Koyu/Açık Tema**: Apple tarzı modern renk paleti
 - **6 Dahili Uygulama**: Files, Settings, Terminal, Notepad, Browser, Monitor
 
 ## 📁 Proje Yapısı
 
 ```
 lumanovos/
-├── libs/ui/              # Ortak UI kütüphanesi
-│   ├── ui.h              # Header dosyası
-│   └── ui.cpp            # Implementasyon
+├── libs/
+│   ├── core/              # SDL2 pencere, event, renderer
+│   ├── graphics/          # Cairo utils, renkler
+│   ├── text/              # Pango font manager, text layout
+│   ├── animation/         # Tween, easing, animator
+│   ├── theme/             # Tema sistemi
+│   └── ui/                # Widget, Button, Label, Panel, vb.
 ├── core/
-│   └── shell.cpp         # Ana masaüstü (dock, panel, menü)
-├── apps/                 # Uygulamalar
-│   ├── files/            # Dosya Yöneticisi
-│   ├── settings/         # Ayarlar (5 tab)
-│   ├── terminal/         # Terminal Emülatörü
-│   ├── notepad/          # Metin Editörü
-│   ├── browser/          # Web Tarayıcı Başlatıcı
-│   └── monitor/          # Sistem Monitörü
-├── assets/               # Görseller ve fontlar
-│   ├── icons/            # Uygulama ikonları
-│   └── wallpapers/       # Arkaplan resimleri
-├── images/               # Ek resimler
-├── config/               # Yapılandırma dosyaları
-├── build.sh              # Derleme scripti
-├── launcher.cpp          # Boot sonrası launcher
-└── version.txt           # Versiyon numarası
+│   └── shell.cpp          # Ana masaüstü (dock, panel, menü)
+├── apps/                  # Uygulamalar
+│   ├── files/             # Dosya Yöneticisi
+│   ├── settings/          # Ayarlar
+│   ├── terminal/          # Terminal Emülatörü
+│   ├── notepad/           # Metin Editörü
+│   ├── browser/           # Web Tarayıcı Başlatıcı
+│   └── monitor/           # Sistem Monitörü
+├── assets/                # Görseller ve fontlar
+├── CMakeLists.txt         # CMake build sistemi
+└── build.sh               # Derleme scripti
 ```
 
 ## 🔨 Derleme
 
 ### Gereksinimler
 
-- Linux (Debian/Ubuntu tabanlı)
-- GCC/G++ derleyici
-- Raylib 5.x kütüphanesi
-- X11 geliştirme paketleri
+```bash
+# Ubuntu/Debian
+sudo apt install \
+    libsdl2-dev \
+    libsdl2-image-dev \
+    libcairo2-dev \
+    libpango1.0-dev \
+    librsvg2-dev \
+    libfontconfig1-dev \
+    cmake \
+    build-essential
+```
 
 ### Kurulum
 
 ```bash
-# Raylib kurulumu (Ubuntu/Debian)
-sudo apt update
-sudo apt install libraylib-dev
-
 # Projeyi klonla
 git clone https://github.com/rglomen/lumanovos.git
 cd lumanovos
 
-# Derle
+# Derle (otomatik bağımlılık kontrolü yapar)
 chmod +x build.sh
 ./build.sh
 ```
@@ -71,22 +76,27 @@ chmod +x build.sh
 
 ## 🎯 Uygulamalar
 
-| Uygulama | Açıklama | Kısayol |
-|----------|----------|---------|
-| **Files** | Dosya gezgini, klasör navigasyonu | F |
-| **Settings** | Tema, arkaplan, ses, sistem ayarları | S |
-| **Terminal** | Komut satırı, shell erişimi | > |
-| **Notepad** | Metin düzenleme, dosya kaydetme | N |
-| **Browser** | Firefox ile web sayfası açma | W |
-| **Monitor** | CPU, RAM, Disk kullanımı | M |
+| Uygulama | Açıklama | Konum |
+|----------|----------|-------|
+| **Files** | Dosya gezgini | `./bin/apps/files` |
+| **Settings** | Tema, parlaklık, ses ayarları | `./bin/apps/settings` |
+| **Terminal** | Komut satırı emülatörü | `./bin/apps/terminal` |
+| **Notepad** | Metin editörü | `./bin/apps/notepad` |
+| **Browser** | Firefox web sayfası açıcı | `./bin/apps/browser` |
+| **Monitor** | CPU, RAM, Disk izleme | `./bin/apps/monitor` |
 
-## ⚙️ Ayarlar Menüsü
+## 🎨 UI Bileşenleri
 
-1. **Görünüm**: Koyu/Açık tema, accent renk, parlaklık
-2. **Arkaplan**: Wallpaper seçimi
-3. **Ses**: Ana ses, müzik, efekt seviyeleri
-4. **Sistem**: Otomatik başlatma, saat formatı, yeniden başlat/kapat
-5. **Hakkında**: Versiyon, sistem bilgileri (CPU, RAM, Disk, Kernel)
+| Widget | Açıklama |
+|--------|----------|
+| `Button` | Primary, Secondary, Ghost, Danger stilleri |
+| `Label` | Metin gösterimi |
+| `Panel` | Container widget |
+| `TextBox` | Metin girişi, selection, clipboard |
+| `Slider` | Değer seçici, animasyonlu |
+| `ListView` | Scrollable liste |
+| `Dock` | Uygulama başlatıcı |
+| `TopPanel` | Üst menü bar |
 
 ## 🖱️ Kullanım
 
@@ -96,7 +106,28 @@ chmod +x build.sh
 
 ## 📝 Geliştirme
 
-Detaylı geliştirme bilgisi için: [DEVELOPMENT.md](DEVELOPMENT.md)
+### Yeni Widget Oluşturma
+
+```cpp
+#include "libs/ui/widget.h"
+
+class MyWidget : public LUI::Widget {
+public:
+    void draw(cairo_t* cr) override {
+        Rect rect = getAbsoluteBounds();
+        Renderer::fillRoundedRect(cr, rect, 8, CurrentTheme.accent);
+    }
+};
+```
+
+### Animasyon Kullanımı
+
+```cpp
+#include "libs/animation/animator.h"
+
+double myValue = 0;
+Animate.animate(&myValue, 100.0, 0.5, Easing::outQuad);
+```
 
 ## 📜 Lisans
 
@@ -104,4 +135,4 @@ MIT License - Serbestçe kullanın ve değiştirin.
 
 ---
 
-**LumanovOS** - Hafif, hızlı, modern masaüstü deneyimi.
+**LumanovOS v2.0** - SDL2 + Cairo + Pango ile modern masaüstü deneyimi.

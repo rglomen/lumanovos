@@ -1,393 +1,251 @@
-#include "libs/ui/ui.h"
-#include <cstdio>
-#include <cstring>
-#include <dirent.h>
-#include <fstream>
-#include <string>
-#include <vector>
+// LumanovOS Settings Application
+
+#include "libs/animation/animator.h"
+#include "libs/core/event.h"
+#include "libs/core/window.h"
+#include "libs/text/font_manager.h"
+#include "libs/theme/theme.h"
+#include "libs/ui/button.h"
+#include "libs/ui/label.h"
+#include "libs/ui/panel.h"
+#include "libs/ui/slider.h"
+#include "libs/ui/widget.h"
 
 
-// Ayar kategorileri
-int currentTab = 0;
+using namespace LUI;
 
-// Sistem bilgileri
-char cpuInfo[256] = "Yukleniyor...";
-char memInfo[64] = "Yukleniyor...";
-char diskInfo[64] = "Yukleniyor...";
-char kernelInfo[64] = "Yukleniyor...";
+enum SettingsTab {
+  TAB_APPEARANCE,
+  TAB_BACKGROUND,
+  TAB_SOUND,
+  TAB_SYSTEM,
+  TAB_ABOUT
+};
 
-// Ayar değerleri
-float masterVolume = 0.8f;
-float brightness = 1.0f;
-bool showSeconds = false;
-bool autoStart = true;
+const char *tabNames[] = {"Görünüm", "Arkaplan", "Ses", "Sistem", "Hakkında"};
 
-// Wallpaper listesi
-std::vector<std::string> wallpapers;
-int currentWallpaper = 0;
-
-void LoadSystemInfo() {
-  FILE *fp;
-
-  // CPU
-  fp = popen(
-      "cat /proc/cpuinfo | grep 'model name' | head -1 | cut -d':' -f2 | xargs",
-      "r");
-  if (fp) {
-    if (fgets(cpuInfo, sizeof(cpuInfo), fp)) {
-      cpuInfo[strcspn(cpuInfo, "\n")] = 0;
-      // Kısalt
-      if (strlen(cpuInfo) > 40) {
-        cpuInfo[37] = '.';
-        cpuInfo[38] = '.';
-        cpuInfo[39] = '.';
-        cpuInfo[40] = 0;
-      }
-    }
-    pclose(fp);
-  }
-
-  // Bellek
-  fp = popen("free -h | grep Mem | awk '{print $2}'", "r");
-  if (fp) {
-    if (fgets(memInfo, sizeof(memInfo), fp)) {
-      memInfo[strcspn(memInfo, "\n")] = 0;
-    }
-    pclose(fp);
-  }
-
-  // Disk
-  fp = popen("df -h / | tail -1 | awk '{print $2}'", "r");
-  if (fp) {
-    if (fgets(diskInfo, sizeof(diskInfo), fp)) {
-      diskInfo[strcspn(diskInfo, "\n")] = 0;
-    }
-    pclose(fp);
-  }
-
-  // Kernel
-  fp = popen("uname -r", "r");
-  if (fp) {
-    if (fgets(kernelInfo, sizeof(kernelInfo), fp)) {
-      kernelInfo[strcspn(kernelInfo, "\n")] = 0;
-    }
-    pclose(fp);
-  }
-}
-
-void LoadWallpaperList() {
-  wallpapers.clear();
-
-  // images klasöründen
-  DIR *dir = opendir("images");
-  if (dir) {
-    struct dirent *ent;
-    while ((ent = readdir(dir)) != nullptr) {
-      std::string name = ent->d_name;
-      if (name.find(".jpg") != std::string::npos ||
-          name.find(".png") != std::string::npos) {
-        wallpapers.push_back("images/" + name);
-      }
-    }
-    closedir(dir);
-  }
-
-  // assets/wallpapers klasöründen
-  dir = opendir("assets/wallpapers");
-  if (dir) {
-    struct dirent *ent;
-    while ((ent = readdir(dir)) != nullptr) {
-      std::string name = ent->d_name;
-      if (name.find(".jpg") != std::string::npos ||
-          name.find(".png") != std::string::npos) {
-        wallpapers.push_back("assets/wallpapers/" + name);
-      }
-    }
-    closedir(dir);
-  }
-}
-
-void DrawCustomCursor(Vector2 pos) {
-  DrawTriangle(pos, {pos.x, pos.y + 18}, {pos.x + 12, pos.y + 12}, WHITE);
-  DrawLineEx(pos, {pos.x, pos.y + 18}, 1.5f, BLACK);
-  DrawLineEx(pos, {pos.x + 12, pos.y + 12}, 1.5f, BLACK);
-  DrawLineEx({pos.x, pos.y + 18}, {pos.x + 12, pos.y + 12}, 1.5f, BLACK);
+void drawCursor(cairo_t *cr, double x, double y) {
+  cairo_save(cr);
+  cairo_translate(cr, x, y);
+  cairo_move_to(cr, 0, 0);
+  cairo_line_to(cr, 0, 18);
+  cairo_line_to(cr, 6, 12);
+  cairo_line_to(cr, 12, 12);
+  cairo_close_path(cr);
+  cairo_set_source_rgb(cr, 1, 1, 1);
+  cairo_fill_preserve(cr);
+  cairo_set_source_rgb(cr, 0, 0, 0);
+  cairo_set_line_width(cr, 1.5);
+  cairo_stroke(cr);
+  cairo_restore(cr);
 }
 
 int main() {
-  SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
-  InitWindow(650, 520, "Ayarlar");
-  SetTargetFPS(60);
-  HideCursor();
-  LUI::SetTheme(true);
+  Window window;
+  WindowConfig config;
+  config.width = 650;
+  config.height = 450;
+  config.title = "Ayarlar";
 
-  LoadSystemInfo();
-  LoadWallpaperList();
+  if (!window.create(config))
+    return 1;
+  SDL_ShowCursor(SDL_DISABLE);
 
-  const char *tabs[] = {"Gorunum", "Arkaplan", "Ses", "Sistem", "Hakkinda"};
-  const int tabCount = 5;
+  Fonts.init(window.getCairo());
 
-  // Wallpaper önizleme
-  Texture2D wallpaperPreview = {0};
-  int previewIndex = -1;
+  int currentTab = TAB_APPEARANCE;
+  double tabAnimations[5] = {1, 0, 0, 0, 0};
 
-  while (!WindowShouldClose()) {
-    Vector2 mouse = GetMousePosition();
-    int w = GetScreenWidth();
-    int h = GetScreenHeight();
+  // Sliders
+  auto brightnessSlider = std::make_shared<Slider>();
+  brightnessSlider->setRange(0, 100);
+  brightnessSlider->setValue(80);
+  brightnessSlider->setShowValue(true);
 
-    BeginDrawing();
-    ClearBackground(LUI::currentTheme->windowBg);
+  auto volumeSlider = std::make_shared<Slider>();
+  volumeSlider->setRange(0, 100);
+  volumeSlider->setValue(70);
+  volumeSlider->setShowValue(true);
 
-    // Pencere çerçevesi
-    LUI::WindowResult winResult =
-        LUI::DrawWindowFrame({0, 0, (float)w, (float)h}, "Ayarlar", true);
-    if (winResult.closeClicked)
+  Uint32 lastTime = SDL_GetTicks();
+
+  while (window.isOpen()) {
+    Uint32 currentTime = SDL_GetTicks();
+    double dt = (currentTime - lastTime) / 1000.0;
+    lastTime = currentTime;
+
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+      window.handleEvent(event);
+      Input::handleEvent(event);
+
+      if (currentTab == TAB_APPEARANCE) {
+        brightnessSlider->handleEvent(event);
+      } else if (currentTab == TAB_SOUND) {
+        volumeSlider->handleEvent(event);
+      }
+    }
+
+    Input::update();
+    Animate.update(dt);
+    brightnessSlider->update(dt);
+    volumeSlider->update(dt);
+
+    int w = window.getWidth();
+    int h = window.getHeight();
+
+    window.beginFrame();
+    cairo_t *cr = window.getCairo();
+
+    // Background
+    Renderer::fillRect(cr, {0, 0, (double)w, (double)h}, CurrentTheme.windowBg);
+
+    // Title bar
+    Renderer::fillRect(cr, {0, 0, (double)w, 32}, CurrentTheme.windowHeader);
+
+    TextStyle titleStyle;
+    titleStyle.fontSize = 14;
+    titleStyle.fontFamily = "Sans";
+    titleStyle.weight = FontWeight::Medium;
+    titleStyle.color = CurrentTheme.textPrimary;
+    Fonts.drawText(cr, "Ayarlar", 15, 8, titleStyle);
+
+    // Sidebar
+    double sidebarWidth = 140;
+    Renderer::fillRect(cr, {0, 32, sidebarWidth, (double)h - 32},
+                       CurrentTheme.backgroundSecondary);
+
+    // Tab buttons
+    for (int i = 0; i < 5; i++) {
+      Rect tabRect = {0, 32 + (double)i * 40, sidebarWidth, 40};
+      bool hover = tabRect.contains(Input::mouseX(), Input::mouseY());
+
+      if (i == currentTab) {
+        Renderer::fillRect(cr, tabRect, CurrentTheme.accent);
+      } else if (hover) {
+        Renderer::fillRect(cr, tabRect, CurrentTheme.surfaceHover);
+      }
+
+      TextStyle tabStyle;
+      tabStyle.fontSize = 13;
+      tabStyle.fontFamily = "Sans";
+      tabStyle.color =
+          (i == currentTab) ? Color(255, 255, 255) : CurrentTheme.textPrimary;
+      tabStyle.align = TextAlign::Left;
+      tabStyle.valign = TextVAlign::Middle;
+
+      Fonts.drawTextInRect(cr, tabNames[i],
+                           {15, tabRect.y, sidebarWidth - 20, 40}, tabStyle);
+
+      if (hover && Input::mousePressed(MouseButton::Left)) {
+        currentTab = (SettingsTab)i;
+      }
+    }
+
+    // Content area
+    double contentX = sidebarWidth + 20;
+    double contentY = 50;
+    double contentW = w - sidebarWidth - 40;
+
+    TextStyle labelStyle;
+    labelStyle.fontSize = 14;
+    labelStyle.fontFamily = "Sans";
+    labelStyle.color = CurrentTheme.textPrimary;
+
+    TextStyle descStyle;
+    descStyle.fontSize = 12;
+    descStyle.fontFamily = "Sans";
+    descStyle.color = CurrentTheme.textSecondary;
+
+    switch (currentTab) {
+    case TAB_APPEARANCE: {
+      Fonts.drawText(cr, "Görünüm Ayarları", contentX, contentY, labelStyle);
+      contentY += 40;
+
+      // Theme toggle
+      Fonts.drawText(cr, "Tema:", contentX, contentY, descStyle);
+
+      Rect darkBtn = {contentX + 100, contentY - 5, 80, 30};
+      Rect lightBtn = {contentX + 190, contentY - 5, 80, 30};
+
+      bool isDark = CurrentTheme.isDark;
+
+      Renderer::fillRoundedRect(
+          cr, darkBtn, 6, isDark ? CurrentTheme.accent : CurrentTheme.surface);
+      Renderer::fillRoundedRect(cr, lightBtn, 6,
+                                !isDark ? CurrentTheme.accent
+                                        : CurrentTheme.surface);
+
+      TextStyle btnStyle;
+      btnStyle.fontSize = 12;
+      btnStyle.fontFamily = "Sans";
+      btnStyle.color = Color(255, 255, 255);
+      btnStyle.align = TextAlign::Center;
+      btnStyle.valign = TextVAlign::Middle;
+
+      Fonts.drawTextInRect(cr, "Koyu", darkBtn, btnStyle);
+      btnStyle.color =
+          !isDark ? Color(255, 255, 255) : CurrentTheme.textPrimary;
+      Fonts.drawTextInRect(cr, "Açık", lightBtn, btnStyle);
+
+      if (darkBtn.contains(Input::mouseX(), Input::mouseY()) &&
+          Input::mousePressed(MouseButton::Left)) {
+        ThemeManager::instance().setTheme("dark");
+      }
+      if (lightBtn.contains(Input::mouseX(), Input::mouseY()) &&
+          Input::mousePressed(MouseButton::Left)) {
+        ThemeManager::instance().setTheme("light");
+      }
+
+      contentY += 50;
+
+      // Brightness
+      Fonts.drawText(cr, "Parlaklık:", contentX, contentY, descStyle);
+      brightnessSlider->setBounds({contentX + 100, contentY - 5, 200, 24});
+      brightnessSlider->draw(cr);
+
       break;
-
-    // Sol menü
-    float menuW = 130;
-    DrawRectangle(0, 32, menuW, h - 32, LUI::currentTheme->panelBg);
-
-    for (int i = 0; i < tabCount; i++) {
-      Rectangle tabRect = {5, 45.0f + i * 42, menuW - 10, 38};
-      bool selected = (currentTab == i);
-
-      if (selected) {
-        DrawRectangleRounded(tabRect, 0.3f, 8, LUI::currentTheme->accent);
-      } else if (CheckCollisionPointRec(mouse, tabRect)) {
-        DrawRectangleRounded(tabRect, 0.3f, 8,
-                             Fade(LUI::currentTheme->accent, 0.3f));
-      }
-
-      DrawText(tabs[i], tabRect.x + 12, tabRect.y + 12, 15,
-               selected ? WHITE : LUI::currentTheme->text);
-
-      if (CheckCollisionPointRec(mouse, tabRect) &&
-          IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
-        currentTab = i;
-      }
     }
 
-    // İçerik alanı
-    float contentX = menuW + 20;
-    float contentW = w - menuW - 30;
-    float y = 55;
+    case TAB_SOUND: {
+      Fonts.drawText(cr, "Ses Ayarları", contentX, contentY, labelStyle);
+      contentY += 40;
 
-    // TAB 0: Görünüm
-    if (currentTab == 0) {
-      DrawText("Tema", contentX, y, 18, LUI::currentTheme->text);
-      y += 35;
+      Fonts.drawText(cr, "Ana Ses:", contentX, contentY, descStyle);
+      volumeSlider->setBounds({contentX + 100, contentY - 5, 200, 24});
+      volumeSlider->draw(cr);
 
-      Rectangle darkBtn = {contentX, y, 110, 38};
-      Rectangle lightBtn = {contentX + 120, y, 110, 38};
-
-      if (LUI::Button(darkBtn, "Koyu Tema", !LUI::isDarkTheme)) {
-        LUI::SetTheme(true);
-      }
-      if (LUI::Button(lightBtn, "Acik Tema", LUI::isDarkTheme)) {
-        LUI::SetTheme(false);
-      }
-      y += 60;
-
-      DrawText("Accent Renk", contentX, y, 18, LUI::currentTheme->text);
-      y += 35;
-
-      Color colors[] = {{0, 122, 255, 255},  {255, 45, 85, 255},
-                        {52, 199, 89, 255},  {255, 149, 0, 255},
-                        {175, 82, 222, 255}, {255, 204, 0, 255}};
-      for (int i = 0; i < 6; i++) {
-        Rectangle colorBtn = {contentX + i * 50, y, 44, 44};
-        DrawRectangleRounded(colorBtn, 0.3f, 8, colors[i]);
-
-        // Seçili renk göstergesi
-        if (colors[i].r == LUI::currentTheme->accent.r &&
-            colors[i].g == LUI::currentTheme->accent.g) {
-          DrawRectangleRoundedLines(colorBtn, 0.3f, 8, WHITE);
-        }
-
-        if (CheckCollisionPointRec(mouse, colorBtn) &&
-            IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
-          LUI::currentTheme->accent = colors[i];
-        }
-      }
-      y += 70;
-
-      DrawText("Parlaklik", contentX, y, 18, LUI::currentTheme->text);
-      y += 30;
-      brightness =
-          LUI::Slider({contentX, y, contentW - 80, 18}, brightness, 0.5f, 1.0f);
-      DrawText(TextFormat("%d%%", (int)(brightness * 100)),
-               contentX + contentW - 60, y, 14, LUI::currentTheme->text);
+      break;
     }
 
-    // TAB 1: Arkaplan
-    else if (currentTab == 1) {
-      DrawText("Arkaplan Resmi", contentX, y, 18, LUI::currentTheme->text);
-      y += 35;
+    case TAB_ABOUT: {
+      Fonts.drawText(cr, "LumanovOS Hakkında", contentX, contentY, labelStyle);
+      contentY += 40;
 
-      if (wallpapers.empty()) {
-        DrawText("Arkaplan resmi bulunamadi.", contentX, y, 14,
-                 LUI::currentTheme->textDim);
-        DrawText("images/ veya assets/wallpapers/", contentX, y + 20, 12,
-                 LUI::currentTheme->textDim);
-        DrawText("klasorune .jpg veya .png ekleyin.", contentX, y + 35, 12,
-                 LUI::currentTheme->textDim);
-      } else {
-        // Wallpaper listesi
-        float thumbSize = 80;
-        int cols = 4;
+      Fonts.drawText(cr, "Versiyon: 2.0.0", contentX, contentY, descStyle);
+      contentY += 25;
+      Fonts.drawText(cr, "SDL2 + Cairo + Pango", contentX, contentY, descStyle);
+      contentY += 25;
+      Fonts.drawText(cr, "Modern, hafif masaüstü ortamı", contentX, contentY,
+                     descStyle);
 
-        for (size_t i = 0; i < wallpapers.size() && i < 12; i++) {
-          int col = i % cols;
-          int row = i / cols;
-          Rectangle thumbRect = {contentX + col * (thumbSize + 10),
-                                 y + row * (thumbSize + 10), thumbSize,
-                                 thumbSize - 10};
-
-          // Seçili wallpaper vurgusu
-          if ((int)i == currentWallpaper) {
-            DrawRectangleRoundedLines(thumbRect, 0.1f, 6,
-                                      LUI::currentTheme->accent);
-          }
-
-          // Placeholder (gerçek thumbnail yüklemek için daha fazla kod gerekir)
-          DrawRectangleRounded(thumbRect, 0.1f, 6, LUI::currentTheme->border);
-
-          // Dosya adını kısa göster
-          std::string filename = wallpapers[i];
-          size_t pos = filename.find_last_of('/');
-          if (pos != std::string::npos)
-            filename = filename.substr(pos + 1);
-          if (filename.length() > 10)
-            filename = filename.substr(0, 8) + "..";
-
-          DrawText(filename.c_str(), thumbRect.x + 5,
-                   thumbRect.y + thumbSize - 25, 10, LUI::currentTheme->text);
-
-          if (CheckCollisionPointRec(mouse, thumbRect) &&
-              IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
-            currentWallpaper = i;
-            // Config dosyasına yaz
-            std::ofstream cfg("config/wallpaper.conf");
-            if (cfg.is_open()) {
-              cfg << wallpapers[i];
-              cfg.close();
-            }
-          }
-        }
-
-        y += (wallpapers.size() / cols + 1) * (thumbSize + 10) + 20;
-
-        DrawText("Secilen:", contentX, y, 14, LUI::currentTheme->textDim);
-        if (currentWallpaper >= 0 &&
-            currentWallpaper < (int)wallpapers.size()) {
-          DrawText(wallpapers[currentWallpaper].c_str(), contentX + 60, y, 14,
-                   LUI::currentTheme->text);
-        }
-      }
+      break;
     }
 
-    // TAB 2: Ses
-    else if (currentTab == 2) {
-      DrawText("Ses Ayarlari", contentX, y, 18, LUI::currentTheme->text);
-      y += 45;
-
-      DrawText("Ana Ses", contentX, y, 15, LUI::currentTheme->text);
-      y += 25;
-      masterVolume =
-          LUI::Slider({contentX, y, contentW - 80, 18}, masterVolume, 0, 1);
-      DrawText(TextFormat("%d%%", (int)(masterVolume * 100)),
-               contentX + contentW - 60, y, 14, LUI::currentTheme->text);
-      y += 50;
-
-      DrawText("Sistem Sesleri", contentX, y, 15, LUI::currentTheme->text);
-      y += 30;
-
-      bool notifySound = true;
-      LUI::Checkbox({contentX, y, 200, 28}, "Bildirim sesleri", &notifySound);
-      y += 35;
-
-      bool clickSound = false;
-      LUI::Checkbox({contentX, y, 200, 28}, "Tiklama sesleri", &clickSound);
+    default: {
+      Fonts.drawText(cr, "Bu bölüm geliştiriliyor...", contentX, contentY,
+                     descStyle);
+      break;
+    }
     }
 
-    // TAB 3: Sistem
-    else if (currentTab == 3) {
-      DrawText("Sistem Ayarlari", contentX, y, 18, LUI::currentTheme->text);
-      y += 45;
+    int mx, my;
+    SDL_GetMouseState(&mx, &my);
+    drawCursor(cr, mx, my);
 
-      LUI::Checkbox({contentX, y, 250, 28}, "Otomatik baslat", &autoStart);
-      y += 40;
-
-      LUI::Checkbox({contentX, y, 250, 28}, "Saatte saniyeleri goster",
-                    &showSeconds);
-      y += 50;
-
-      LUI::Separator(contentX, y, contentW);
-      y += 20;
-
-      DrawText("Sistem Islemleri", contentX, y, 16, LUI::currentTheme->text);
-      y += 35;
-
-      if (LUI::Button({contentX, y, 150, 36}, "Yeniden Baslat")) {
-        system("echo 120820 | sudo -S reboot");
-      }
-
-      if (LUI::Button({contentX + 160, y, 150, 36}, "Sistemi Kapat")) {
-        system("echo 120820 | sudo -S poweroff");
-      }
-    }
-
-    // TAB 4: Hakkında
-    else if (currentTab == 4) {
-      // Logo
-      float cx = contentX + contentW / 2;
-      DrawCircleGradient(cx, y + 35, 45, LUI::currentTheme->accent,
-                         Fade(LUI::currentTheme->accent, 0.2f));
-      DrawText("L", cx - 18, y + 8, 55, WHITE);
-      y += 100;
-
-      const char *title = "LumanovOS";
-      int tw = MeasureText(title, 32);
-      DrawText(title, cx - tw / 2, y, 32, LUI::currentTheme->text);
-      y += 40;
-
-      DrawText("Versiyon 1.0.0", cx - MeasureText("Versiyon 1.0.0", 16) / 2, y,
-               16, LUI::currentTheme->textDim);
-      y += 50;
-
-      LUI::Separator(contentX, y, contentW);
-      y += 25;
-
-      DrawText("Sistem Bilgileri", contentX, y, 17, LUI::currentTheme->text);
-      y += 35;
-
-      DrawText("Islemci:", contentX, y, 14, LUI::currentTheme->textDim);
-      DrawText(cpuInfo, contentX + 80, y, 13, LUI::currentTheme->text);
-      y += 26;
-
-      DrawText("Bellek:", contentX, y, 14, LUI::currentTheme->textDim);
-      DrawText(memInfo, contentX + 80, y, 14, LUI::currentTheme->text);
-      y += 26;
-
-      DrawText("Disk:", contentX, y, 14, LUI::currentTheme->textDim);
-      DrawText(diskInfo, contentX + 80, y, 14, LUI::currentTheme->text);
-      y += 26;
-
-      DrawText("Kernel:", contentX, y, 14, LUI::currentTheme->textDim);
-      DrawText(kernelInfo, contentX + 80, y, 14, LUI::currentTheme->text);
-    }
-
-    // Mouse imleci
-    DrawCustomCursor(mouse);
-
-    EndDrawing();
+    window.endFrame();
+    Input::endFrame();
   }
 
-  if (wallpaperPreview.id > 0)
-    UnloadTexture(wallpaperPreview);
-  ShowCursor();
-  CloseWindow();
   return 0;
 }
