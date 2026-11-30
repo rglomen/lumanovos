@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><title>JavaScript Demo</title>
+<style>
+body{font-family:sans-serif;margin:0;background:#f5f5f7;color:#1d1d1f}
+.ust{background:#5b2a86;color:white;padding:22px 32px}.ust h1{margin:0;font-size:26px}.ust p{margin:4px 0 0 0;color:#e6d8f5}
+.alan{padding:16px 32px;max-width:860px}
+.kart{background:white;border:1px solid #e0e0e5;border-radius:10px;padding:12px 16px;margin:0 0 14px 0}
+.kart h2{margin:0 0 8px 0;font-size:17px}
+.sayi{font-size:30px;font-weight:bold;color:#5b2a86}
+.bitti{text-decoration:line-through;color:#999}
+.koyu{background:#1d1d1f;color:#f5f5f7}.koyu .kart{background:#2c2c2e;border-color:#3a3a3c;color:#f5f5f7}
+#saat{font-size:22px;font-family:monospace}
+</style></head>
+<body>
+<div class="ust"><h1>LumanovJS</h1><p id="alt">Bu sayfa JavaScript ile çalışıyor — yorumlayıcı sıfırdan yazıldı.</p></div>
+<div class="alan">
+ <div class="kart"><h2>Sayaç</h2><span class="sayi" id="sayi">0</span> &nbsp; <button id="arti">+1</button> <button id="sifir">Sıfırla</button></div>
+ <div class="kart"><h2>Canlı saat (setInterval)</h2><div id="saat">--:--:--</div></div>
+ <div class="kart"><h2>Yapılacaklar</h2>
+  <form id="form"><input type="text" id="yeni" placeholder="Yeni iş yaz, Enter'a bas"> <input type="submit" value="Ekle"></form>
+  <ul id="liste"></ul><p id="ozet"></p></div>
+ <div class="kart"><h2>Tema</h2><button id="tema">Koyu temaya geç</button></div>
+ <div class="kart"><h2>Hesap</h2><p id="hesap"></p></div>
+</div>
+<script>
+(function () {
+  const $ = (s) => document.querySelector(s);
+  let sayi = Number(localStorage.getItem("sayac") || 0);
+  const goster = () => { $("#sayi").textContent = sayi; localStorage.setItem("sayac", sayi); };
+  $("#arti").addEventListener("click", () => { sayi++; goster(); });
+  $("#sifir").addEventListener("click", () => { sayi = 0; goster(); });
+  goster();
+
+  const iki = (n) => String(n).padStart(2, "0");
+  const saat = () => { const d = new Date(); $("#saat").textContent = `${iki(d.getHours())}:${iki(d.getMinutes())}:${iki(d.getSeconds())}`; };
+  saat(); setInterval(saat, 1000);
+
+  const isler = [{ ad: "LumanovOS'u dene", bitti: true }, { ad: "Tarayıcıda JavaScript çalıştır", bitti: false }];
+  function ciz() {
+    const ul = $("#liste");
+    ul.innerHTML = "";
+    isler.forEach((is, i) => {
+      const li = document.createElement("li");
+      li.textContent = is.ad + (is.bitti ? " (tamam)" : "");
+      if (is.bitti) li.classList.add("bitti");
+      li.addEventListener("click", () => { is.bitti = !is.bitti; ciz(); });
+      ul.appendChild(li);
+    });
+    const kalan = isler.filter((x) => !x.bitti).length;
+    $("#ozet").textContent = `${isler.length} iş, ${kalan} tanesi bekliyor (işe tıklayınca durumu değişir)`;
+  }
+  $("#form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const ad = $("#yeni").value.trim();
+    if (ad) { isler.push({ ad, bitti: false }); $("#yeni").value = ""; ciz(); }
+  });
+  ciz();
+
+  $("#tema").onclick = function () {
+    const koyu = document.body.classList.toggle("koyu");
+    this.textContent = koyu ? "Açık temaya geç" : "Koyu temaya geç";
+  };
+
+  const asal = [];
+  for (let n = 2; asal.length < 15; n++) if (asal.every((p) => n % p)) asal.push(n);
+  const fib = [0, 1]; while (fib.length < 15) fib.push(fib.at(-1) + fib.at(-2));
+  $("#hesap").innerHTML = `<b>İlk 15 asal:</b> ${asal.join(", ")}<br><b>Fibonacci:</b> ${fib.join(", ")}<br><b>JSON:</b> ${JSON.stringify({ os: "LumanovOS", js: true })}`;
+})();
+</script>
+</body></html>

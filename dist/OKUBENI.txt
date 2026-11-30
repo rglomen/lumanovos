@@ -1,0 +1,116 @@
+LumanovOS 0.9 - Baska bir bilgisayarda deneme rehberi
+=====================================================
+
+Bu klasordeki dosyalar:
+  LumanovOS-0.9.iso  Hibrit CD/DVD/USB ISO'su (hem BIOS hem UEFI destekli, VirtualBox/VMware/Ventoy) - CANLI MOD
+  lumanov.img        Ham disk imaji (QEMU ve USB bellek icin) - KALICI
+  lumanov.vdi        VirtualBox diski - KALICI
+  lumanov.vmdk       VMware diski - KALICI
+  baslat-qemu.sh     QEMU baslatici (Linux / macOS)
+  baslat-qemu.bat    QEMU baslatici (Windows)
+  virtualbox-kur.sh  VirtualBox sanal makinesi olusturup ISO'dan baslatir (macOS/Linux)
+  virtualbox-kur.bat ayni betik (Windows)
+
+Gereksinimler: 64-bit (x86_64) tek ya da cok cekirdekli (SMP) islemci, en az
+256 MB RAM (Firefox icin 2 GB gerekir). Hem klasik BIOS (Legacy/CSM) hem de modern
+64-bit UEFI (GOP ekran, Secure Boot kapali) ile acilir.
+
+Acilista (BIOS kipinde) 2 saniyelik bir menu cikar:
+  Enter -> masaustu (varsayilan)
+  T     -> metin modu (grafik kart sorun cikarirsa; kernel kayitlari gorunur)
+  U     -> USB surucusu kapali (USB klavye/fare calismazsa: BIOS oykunmesi kalir)
+Varsayilan kullanici: lumanov (parolasiz, yonetici). Giris ekraninda Enter yeterli.
+Metin konsolunda da 'kullanici' sorulur: Enter = lumanov.
+
+
+1) QEMU (en kolayi)
+-------------------
+  Linux:   sudo apt install qemu-system-x86     (Fedora: sudo dnf install qemu-system-x86)
+  macOS:   brew install qemu                     (ya da MacPorts: sudo port install qemu)
+  Windows: https://qemu.weilnetz.de/w64/ adresinden kurun
+
+  Sonra:   ./baslat-qemu.sh         (Windows'ta baslat-qemu.bat'a cift tikla)
+           ./baslat-qemu.sh ide     disk eski IDE denetleyicisinde
+           ./baslat-qemu.sh usb     USB bellekten acilis (klavye, fare, disk hepsi USB)
+
+  Baslaticilar USB tablet kullanir: fare QEMU penceresine takilmaz.
+  Dosyalarin kalici: degisiklikler lumanov.img icine yazilir.
+
+
+2) VirtualBox (ISO + Kurulum - onerilen)
+---------------------------------------
+  Otomatik: virtualbox-kur.sh (macOS/Linux) ya da virtualbox-kur.bat (Windows)
+  sanal makineyi olusturur (2 GB RAM, 4 cekirdek, 8 GB disk, SATA, ISO takili)
+  ve baslatir.
+
+  Elle:
+    Yeni > Ad: LumanovOS, ISO: LumanovOS-0.9.iso
+           Tur: Other, Surum: Other/Unknown (64-bit)
+           Bellek: 2048 MB, Islemci: 4, Sabit disk: yeni, en az 1 GB (8 GB onerilir)
+    Ayarlar:
+      Sistem > Anakart : EFI kapali (klasik BIOS); Isaret aygiti: USB Tablet
+      USB              : USB 3.0 (xHCI)   (yoksa Isaret aygiti: PS/2 Fare)
+      Ekran            : VBoxVGA ya da VMSVGA, 32 MB video bellegi
+      Depolama         : SATA (AHCI) ya da IDE - ikisi de calisir
+      Ag               : NAT, Intel PRO/1000 MT Desktop (82540EM)
+
+  Kurulum:
+    1. Baslat: canli sistem RAM'e yuklenir (~1-3 dk), oturum acilir ve
+       "LumanovOS Kurulum" sihirbazi kendiliginden gelir.
+    2. Kur > diski sec > Sil ve Kur. Kopyalama birkac saniye-1 dakika surer;
+       dosya sistemi diskin boyutuna (16 GB'a kadar) buyutulur.
+    3. Yeniden Baslat. ISO'yu cikarabilirsin (Aygitlar > Optik Suruculer);
+       takili kalsa bile diskte kurulu LumanovOS bulunur ve diskten acilir.
+  Kurulumsuz deneme: sihirbazda "Denemeye Devam". Sihirbaz sonra Alt+Bosluk >
+  "Kurulum" ile acilabilir.
+
+  Hazir disk (kurulumsuz): Sabit disk olarak "Var olan bir sanal sabit disk
+  dosyasini kullan" -> lumanov.vdi (384 MB sistem bolumu).
+
+
+3) VMware Workstation / Player / Fusion
+---------------------------------------
+  Yeni sanal makine > Ozel (Custom) > "Isletim sistemini sonra kuracagim"
+    Konuk isletim sistemi: Other > Other 64-bit
+    Bellek: 2048 MB, Islemci: 4 cekirdek
+    Disk: "Var olan bir sanal disk kullan" -> lumanov.vmdk
+          (soru sorarsa "mevcut bicimi koru")
+  ISO'dan denemek istersen LumanovOS-0.9.iso hem BIOS hem UEFI firmware ile acilir.
+
+
+4) Gercek bilgisayar (USB bellek)
+---------------------------------
+  DIKKAT: USB bellegin icindeki her sey silinir.
+
+  - Kalici kurulum (BIOS/CSM): Rufus ("DD imaji" kipi), balenaEtcher ya da dd ile lumanov.img yazin.
+  - UEFI ya da Canli deneme  : LumanovOS-0.9.iso dosyasini Ventoy/Rufus ile USB'ye yazin.
+    Linux : sudo dd if=lumanov.img of=/dev/sdX bs=4M conv=fsync   (sdX = USB bellek!)
+    macOS : diskutil list -> diskutil unmountDisk /dev/diskN -> sudo dd if=lumanov.img of=/dev/rdiskN bs=4m
+
+  BIOS/UEFI ayarlarinda "Secure Boot" KAPALI olmali.
+  USB bellek xHCI (USB 3) ya da EHCI (USB 2) denetleyicisine bagliysa lumanov.img
+  uzerinde KALICI calisir; ISO ile acilista ya da taninmayan denetleyicide "CANLI MOD"a
+  gecer (menu cubugunda turuncu CANLI MOD rozeti). Bilgisayarin kendi diskine dokunulmaz.
+
+  Desteklenen donanim ve ozellikler:
+    Islemci : Cok cekirdekli x86_64 SMP (ACPI MADT + Local APIC)
+    Ekran   : UEFI GOP, VESA BIOS ya da Bochs/VMware ekran kartlari (24/32 bit)
+    Disk    : IDE, SATA (AHCI), NVMe (M.2 SSD), virtio-blk ve USB bellek (xHCI / EHCI)
+    Girdi   : USB klavye/fare/tablet (xHCI + EHCI, hub arkasinda da) ya da PS/2
+    Kablosuz: USB Bluetooth HCI taramasi ('kablosuz tara' - klasik + BLE) ve Wi-Fi kart tanima
+    Ag      : Intel e1000, Realtek 8139/8169, virtio-net - DHCP ile otomatik IP
+              Firefox ESR (gercek Linux tarayicisi; Linux katmani + X11 MIT-SHM ile),
+              'http' / 'indir' komutlari ve Ekran Paylasimi (VNC sunucusu: ip:5900)
+    Linux   : Linux x86_64 uyumluluk katmani + dahili X11 sunucusu (xsunucu :0) ile
+              Linux komut satiri ve X11 grafik uygulamalari dogrudan calisir
+    Yazi    : Liberation, DejaVu, Noto (Arapca/Ibranice/Tayca/Korece), Droid (Cince/Japonca/Hintce)
+    Ses     : Intel HD Audio ve AC'97
+    Guc     : ACPI ile kapatma, yeniden baslatma ve dizustu pil yuzdesi
+
+
+Sorun giderme
+-------------
+  - Ekran kararirsa ya da bozuk gorunurse: BIOS acilis menusunde T (metin modu).
+  - USB klavye/fare calismiyorsa: acilis menusunde U'ya bas (BIOS USB oykunmesi).
+    Sonra Terminal'de "lsdev" ve "kablosuz" ciktilarini kontrol et.
+  - Kernel kayitlari seri porta (COM1) yazilir; QEMU'da baslatici terminalinde gorunur.

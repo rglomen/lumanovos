@@ -1,0 +1,161 @@
+/* LumanovOS kullanici kutuphanesi (libc) - tum programlar bunu kullanir */
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+#include <stdarg.h>
+#include <stdbool.h>
+#include "abi.h"
+
+long tz_offset(void);               /* yerel saat farki (Ayarlar > Tarih ve Saat) */
+#define TZ_OFFSET tz_offset()
+
+/* ---- sistem cagrilari ---- */
+__attribute__((noreturn)) void exit(int code);
+long     write(int fd, const void *buf, size_t len);
+long     read(int fd, void *buf, size_t len);
+int      open(const char *path, int flags);
+int      close(int fd);
+int      dup2(int oldfd, int newfd);
+void     sync(void);
+long     seek(int fd, long off, int whence);
+int      spawn(const char *path, char *const argv[], int flags);
+int      wait(int pid);
+int      getpid(void);
+void     sleep_ms(uint64_t ms);
+void    *sbrk(long incr);
+int      readdir(const char *path, int index, struct lum_dirent *ent);
+int      mkdir(const char *path);
+int      unlink(const char *path);
+int      clone(const char *src, const char *dst);   /* CoW kopya */
+int      rename(const char *src, const char *dst);
+int      stat(const char *path, struct lum_stat *st);
+int      chdir(const char *path);
+int      getcwd(char *buf, size_t len);
+int      sysinfo(struct lum_sysinfo *si);
+int      ps(struct lum_procinfo *buf, int max);
+void     clear_screen(void);
+int      reboot(void);                       /* yalnizca root; kullanicilar wm_ctl(WMCTL_POWEROFF, 1) */
+int      kill(int pid);
+uint64_t time(void);
+int      fsinfo(struct lum_fsinfo *fi);
+int      spawn_io(const char *path, char *const argv[], int flags, const int fds[3]);
+int      pipe(int fds[2], int flags);              /* flags: O_NONBLOCK okuma ucu icin */
+int      gui_info(struct gui_info *gi);              /* pencere sunucusuna sorar */
+int      get_font(void *buf4096);
+long     wm_ctl(long op, long arg);                 /* pencere sunucusu komutu (WMCTL_*) */
+long     wm_ctl_str(long op, long arg, const char *str, char *out, int outlen);
+/* ---- IPC ve aygitlar */
+long     shm_create(uint64_t size);
+void    *shm_map(long id);
+void    *shm_map_linux_sz(long shmid, unsigned long *size);   /* Linux System V bolgesi (MIT-SHM) */
+int      shm_unmap(void *addr);
+int      shm_free(long id);
+int      shm_grant(long id, int pid);              /* pid'in eslemesine izin ver */
+int      port_create(const char *name);            /* name = 0: adsiz (yanit kapisi) */
+int      port_lookup(const char *name);
+int      port_send(int port, struct lum_msg *m);   /* m->len, m->reply doldurulmali */
+int      port_recv(int port, struct lum_msg *m, long timeout_ms);  /* 0 = zaman asimi */
+int      port_destroy(int port);
+int      port_watch(int port);                     /* surec olumlerini bildir (root) */
+int      fb_info(struct lum_fbinfo *i);
+void    *fb_map(void);
+int      fb_setmode(int w, int h);
+int      fb_release(void);
+int      input_claim(int port);
+const void *fb_map_ro(long old_pages);              /* root: ekrani salt-okunur esle */
+int      input_inject(const struct lum_input *e);   /* root: uzak masaustu girdisi */
+int      sysctl(int op, long v);
+uint64_t uptime_ms(void);
+/* ---- kullanicilar */
+int      getuid(void);
+int      setuid(int uid);
+int      chmod(const char *path, int mode);
+int      chown(const char *path, int uid);
+struct user { char name[32]; int uid; char home[64]; char full[48]; int admin; };
+int      user_list(struct user *out, int max);     /* /etc/kullanicilar */
+int      user_by_uid(int uid, struct user *u);
+int      user_by_name(const char *name, struct user *u);
+const char *home_dir(void);                        /* oturumdaki kullanicinin ev dizini */
+int      user_check_password(const char *name, const char *pw);   /* root: 1 dogru */
+int      user_set_password(const char *name, const char *pw);     /* root */
+void     sha256(const void *data, size_t len, uint8_t out[32]);
+int      devlist(struct lum_devinfo *d, int max);
+int      blk_list(struct lum_blkinfo *b, int max);     /* ham diskler (kurulum) */
+int      blk_io(int write, struct lum_blkio *io);    /* 0 = tamam */
+int      radio_list(struct lum_radio *r, int max);   /* kablosuz kartlar + Bluetooth */
+int      radio_scan(void);
+/* Unix soket sunucusu (Linux istemcileri icin; or. X11) */
+int      usock_listen(const char *name);            /* "/yol" ya da "@soyut" */
+int      usock_accept(int fd);                      /* -E_AGAIN: bekleyen yok */
+long     usock_read(int fd, void *buf, long len);   /* bloklamaz; 0 = karsi taraf kapatti */
+long     usock_write(int fd, const void *buf, long len);
+void     usock_wait(long ms);                          /* Bluetooth taramasi (~12 s) */
+/* ag */
+int      net_info(struct lum_netinfo *n);
+int      net_dhcp(void);
+long     net_ping(uint32_t ip, long timeout_ms);       /* gidis-donus ms ya da hata */
+int      net_resolve(const char *name, uint32_t *ip);  /* DNS ya da "1.2.3.4" */
+long     net_ntp(void);                                /* saati internetten esitle */
+int      tcp_open(uint32_t ip, int port);
+long     tcp_send(int s, const void *buf, long n);
+long     tcp_recv(int s, void *buf, long n);           /* 0 = baglanti kapandi */
+int      tcp_close(int s);
+int      tcp_listen(int port);                        /* sunucu soketi */
+int      tcp_accept(int s, long timeout_ms);          /* yeni baglanti ya da -E_AGAIN */
+long     tcp_poll(int s);                             /* okunabilir bayt, <0: kapandi */
+void     ip_to_str(uint32_t ip, char *out);
+/* ses */
+long     sound_call(long op, long arg);
+#define  sound_play(id)     sound_call(SND_PLAY, id)
+#define  sound_volume(v)    sound_call(SND_SET_VOLUME, v)
+#define  sound_mute(m)      sound_call(SND_SET_MUTE, m)
+#define  sound_info(i)      sound_call(SND_INFO, (long)(i))
+int      sound_play_pcm(const void *data, uint32_t bytes, uint32_t rate, int channels, int bits);
+void     sound_stop(void);
+long     sound_status_ms(void);
+int      getrandom(void *buf, size_t len);
+int      notify(const char *title, const char *body, int icon);   /* masaustu bildirimi (icon: ICON_*) */
+int      clip_set(const char *text, int len);      /* sistem panosuna kopyala */
+int      clip_get(char *out, int maxlen);          /* sistem panosundan oku */
+
+/* ---- string ---- */
+void  *memset(void *d, int c, size_t n);
+void  *memcpy(void *d, const void *s, size_t n);
+void  *memmove(void *d, const void *s, size_t n);
+int    memcmp(const void *a, const void *b, size_t n);
+size_t strlen(const char *s);
+int    strcmp(const char *a, const char *b);
+int    strncmp(const char *a, const char *b, size_t n);
+char  *strcpy(char *d, const char *s);
+char  *strcat(char *d, const char *s);
+char  *strchr(const char *s, int c);
+char  *strrchr(const char *s, int c);
+char  *strdup(const char *s);
+int    atoi(const char *s);
+long   atol(const char *s);
+long   strtol(const char *s, char **end, int base);
+char  *strstr(const char *h, const char *n);
+void  *memchr(const void *s, int c, size_t n);
+
+/* ---- stdio ---- */
+int  printf(const char *fmt, ...);
+int  vprintf(const char *fmt, va_list ap);
+int  snprintf(char *buf, size_t size, const char *fmt, ...);
+int  vsnprintf(char *buf, size_t size, const char *fmt, va_list ap);
+int  dprintf(int fd, const char *fmt, ...);
+int  puts(const char *s);
+int  putchar(int c);
+int  getchar(void);
+int  readline(char *buf, int max);   /* yankili, backspace ve UTF-8 destekli */
+const char *strerror(int err);       /* -hata veya +hata */
+
+/* ---- bellek ---- */
+void *malloc(size_t n);
+void *calloc(size_t n, size_t size);
+void *realloc(void *p, size_t n);
+void  free(void *p);
+
+/* ---- zaman ---- */
+struct tm_lite { int year, mon, day, hour, min, sec, wday; };
+void time_to_tm(uint64_t t, struct tm_lite *tm);
+void format_size(uint64_t bytes, char *out, size_t size);   /* 1.5 MB gibi */

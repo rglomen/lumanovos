@@ -1,0 +1,33 @@
+LumanovOS 0.9 Yardım
+====================
+
+Masaüstü ve Pencereler
+  • Dock'taki simgeye tıkla: uygulamayı aç (açıksa öne getirir)
+  • Pencere başlığından sürükle: taşı;  başlığa çift tıkla: büyüt
+  • Sağ alt köşeden ya da kenarlardan sürükle: boyutlandır
+  • Kırmızı: kapat   Sarı: küçült   Yeşil: büyüt
+  • Masaüstüne sağ tıkla: hızlı menü (duvar kâğıdı, widget'lar, terminal...)
+  • Sağ üstteki büyüteç ya da Alt+Boşluk: uygulama ara
+
+Klavye Kısayolları
+  Alt+Boşluk     Uygulama ara
+  Alt+Tab        Sonraki pencereye geç
+  Alt+Q / Alt+M  Pencereyi kapat / küçült
+  Ctrl+C / V     Metin kutularında kopyala / yapıştır (Pano)
+  Ctrl+S         Not Defteri'nde kaydet
+  Ctrl+T / W     Firefox'ta yeni sekme aç / sekmeyi kapat
+  Ctrl+L / R     Firefox'ta adres çubuğuna odaklan / sayfayı yenile
+
+Tarayıcı ve Linux X11 Uyumluluğu
+  • Firefox ESR (/bin/firefox): gerçek Firefox, Linux katmanı ve X11 sunucusu
+    üzerinden çalışır. En az 2 GB bellek önerilir; açılış 15-20 sn sürebilir.
+  • Linux Katmanı + X11 (xsunucu :0): /usr/bin altındaki Linux x86_64 konsol ve
+    X11 grafik programları doğrudan Terminal'den çalıştırılabilir. MIT-SHM ile
+    görüntü paylaşılan bellekten aktarılır (akıcı kaydırma ve animasyon).
+  • Yazı tipleri: Çince, Japonca, Korece, Arapça, İbranice, Tayca, Hintçe,
+    Ermenice, Gürcüce ve semboller (~/Belgeler/diller.html ile deneyin).
+
+Dosyalar, Ağ ve Donanım
+  • LumFS: Çoğalt (cp) veri kopyalamaz, blokları paylaşır (CoW).
+  • Terminal komutları: lsdev (donanım), ag / ping / http / indir (ağ ve HTTPS),
+    kablosuz / kablosuz tara (Wi-Fi ve Bluetooth), paylas (VNC ekran paylaşımı).

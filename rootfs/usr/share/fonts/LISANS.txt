@@ -1,0 +1,8 @@
+Sistem yazı tipleri ve lisansları
+- liberation/  Liberation Fonts (SIL OFL 1.1)
+- dejavu/      DejaVu Sans (Bitstream Vera / DejaVu serbest lisansı)
+- noto/        Noto Naskh Arabic, Noto Sans Hebrew, Noto Sans Thai, Noto Sans CJK KR
+               (yalnizca Hangul alt kumesi, pyftsubset ile) (SIL OFL 1.1)
+- droid/       Droid Sans Fallback (Çince/Japonca/Korece), Devanagari, Ermenice,
+               Gürcüce, Etiyopya (Apache License 2.0)
+Kaynak: Alpine Linux 3.20 paketleri (font-dejavu, font-noto-*, font-droid-nonlatin).

@@ -1,0 +1,36 @@
+# derleme çıktıları
+/build/
+/surumler/
+*.o
+
+# araçlar (make hazirla indirir)
+/tools/zig/
+/tools/bin/
+/tools/.zig-cache/
+/tools/.alpine-cache/
+/tools/linuxtest/ev
+/tools/linuxtest/thr
+
+# make linux ile indirilen Alpine dosyaları (tools/linux-dosyalari.txt)
+/rootfs/lib/
+/rootfs/usr/lib/*
+!/rootfs/usr/lib/firefox-esr/
+/rootfs/usr/lib/firefox-esr/*
+!/rootfs/usr/lib/firefox-esr/distribution/
+!/rootfs/usr/lib/firefox-esr/browser/
+/rootfs/usr/lib/firefox-esr/browser/*
+!/rootfs/usr/lib/firefox-esr/browser/defaults/
+/rootfs/usr/lib/firefox-esr/browser/defaults/*
+!/rootfs/usr/lib/firefox-esr/browser/defaults/preferences/
+/rootfs/usr/lib/firefox-esr/browser/defaults/preferences/vendor.js
+/rootfs/usr/share/X11/
+/rootfs/usr/bin/
+
+# derlemede üretilenler
+/rootfs/etc/sertifikalar.lca
+/rootfs/usr/lib/lumx11/
+
+# sistem
+.DS_Store
+__pycache__/
+*.pyc

@@ -1,0 +1,10 @@
+LumanovOS'a hoş geldin!
+
+Bu dosya sistemi LumFS: APFS gibi kopyala-yaz (copy-on-write) çalışır.
+  • Dosyalar'da "Çoğalt" ya da terminalde cp  -> anında biter, yer harcamaz
+  • stat dosya                                  -> paylaşılan blokları gör
+  • echo deneme >> kopya.dat                    -> sadece değişen blok ayrışır
+  • mv kopya.dat Belgeler/                      -> sadece yol değişir
+  • df                                          -> boş alana bak
+
+Klavye masaüstünde Türkçe Q: ğ ü ş ı ö ç Ğ Ü Ş İ Ö Ç

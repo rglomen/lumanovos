@@ -1,0 +1,16 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>JS ölçüm</title></head>
+<body style="font:20px sans-serif;padding:40px">
+<h1>JavaScript ölçümü</h1>
+<p id="s">çalışıyor…</p>
+<script>
+function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); }
+const t0 = performance.now();
+let a = []; for (let i = 0; i < 200000; i++) a.push((i * 7919) % 1000);
+a.sort((x, y) => x - y);
+const f = fib(27);
+const ms = Math.round(performance.now() - t0);
+document.getElementById('s').textContent = 'fib(27)=' + f + ', sıralama 200k: toplam ' + ms + ' ms';
+document.title = 'JS ' + ms + ' ms';
+</script>
+</body></html>

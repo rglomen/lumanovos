@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <title>LumanovOS 0.9 Kullanıcı Rehberi</title>
+  <style>
+    body { font-family: sans-serif; margin: 0; background: #f5f5f7; color: #1d1d1f; line-height: 1.5; }
+    .hero { background: #1e293b; color: #ffffff; padding: 22px 32px; }
+    .hero h1 { margin: 0; font-size: 26px; }
+    .hero p { margin: 6px 0 0 0; color: #cbd5e1; }
+    .wrap { padding: 20px 32px; max-width: 880px; }
+    .card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px 20px; margin-bottom: 16px; }
+    h2 { margin: 0 0 10px 0; font-size: 18px; color: #0f172a; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { border: 1px solid #e2e8f0; padding: 8px 10px; text-align: left; }
+    th { background: #f8fafc; }
+    pre { background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 8px; }
+    a { color: #0066cc; }
+  </style>
+</head>
+<body>
+  <div class="hero">
+    <h1>LumanovOS 0.9 Kullanıcı Rehberi</h1>
+    <p>Çok çekirdekli SMP çekirdek • UEFI &amp; BIOS • LumanovJS • TLS 1.3 + Kök CA • Linux X11 Katmanı</p>
+  </div>
+  <div class="wrap">
+    <div class="card">
+      <h2>Gömülü PNG Görsel ve Çoklu Ortam</h2>
+      <img src="../Resimler/kuzey_isiklari.png" alt="Kuzey Işıkları PNG">
+      <table>
+        <tr><th>Kategori</th><th>Desteklenen Biçimler ve Teknolojiler</th></tr>
+        <tr><td>Görsel (codec)</td><td>JPEG (Taban + Progresif), PNG (DEFLATE), WebP (VP8 + VP8L + ALPH), SVG (Vektör + Gradyan), GIF, ICO, QOI, BMP, TGA, PPM</td></tr>
+        <tr><td>Ses &amp; Video</td><td>MP4 ve AVI (MJPEG + PCM), LMV1 (I/P-Kare), WAV PCM; Intel HD Audio &amp; AC'97</td></tr>
+        <tr><td>Web &amp; Güvenlik</td><td>HTTPS (TLS 1.3 + 172 Kök CA X.509), Sekmeli Tarayıcı, CSS Grid/Flex, <b>LumanovJS</b> (ES5/ES6 + canlı DOM + fetch)</td></tr>
+        <tr><td>Linux &amp; X11</td><td>Linux x86_64 ELF/musl, pthread, futex, epoll, AF_UNIX ve dahili <b>xsunucu (:0)</b> X11 sunucusu</td></tr>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>Hızlı Denemeler</h2>
+      <ul>
+        <li><a href="jsdemo.html"><b>LumanovJS Etkileşimli JavaScript Demosu</b></a> — Sayaç, canlı saat, yapılacaklar listesi ve koyu tema</li>
+        <li><a href="about:sistem"><b>about:sistem</b></a> — Canlı çekirdek, SMP işlemci ve bellek durumu</li>
+        <li><a href="https://example.com/"><b>https://example.com</b></a> — Gerçek TLS 1.3 ve X.509 kök sertifika doğrulaması</li>
+      </ul>
+      <pre>lumanov:~$ lsdev
+lumanov:~$ kablosuz tara
+lumanov:~$ http https://example.com</pre>
+    </div>
+  </div>
+</body>
+</html>

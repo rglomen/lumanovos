@@ -1,0 +1,7 @@
+Yerli Tarayici (arsiv)
+======================
+LumanovOS'un kendi HTML/CSS/JS tarayicisi (DOM, CSS grid/flex, LumanovJS, WebP/SVG/GIF).
+v0.9'dan sonra Linux katmani + X11 sunucusu uzerinden gercek Firefox ESR calistigi icin
+sistemden cikarildi. Geri getirmek icin iki dosyayi app/ klasorune tasiyip dock'a
+(system/windowserver/windowserver.c, apps[] dizisi) "Tarayici" girdisini ekleyin.
+Not: 256 MB bellekli dusuk donanimda Firefox calismaz; bu tarayici calisir.

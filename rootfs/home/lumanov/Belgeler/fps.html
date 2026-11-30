@@ -1,0 +1,14 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>FPS</title>
+<style>html,body{margin:0;height:100%} #b{position:fixed;inset:0} #t{position:fixed;left:20px;top:20px;font:bold 40px sans-serif;color:#fff;background:#0008;padding:8px 16px}</style></head>
+<body><div id="b"></div><div id="t">...</div>
+<script>
+let n=0,t0=performance.now(),h=0,hist=[];
+function f(now){
+  h=(h+7)%360; document.getElementById('b').style.background='linear-gradient(90deg,hsl('+h+',70%,50%),hsl('+(h+120)%360+',70%,40%))';
+  n++;
+  if(now-t0>=3000){const fps=n*1000/(now-t0); hist.push(fps.toFixed(1)); document.getElementById('t').textContent='FPS: '+hist.join(' | '); n=0; t0=now;}
+  requestAnimationFrame(f);
+}
+requestAnimationFrame(f);
+</script></body></html>

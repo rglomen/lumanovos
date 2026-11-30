@@ -1,0 +1,4 @@
+# Oturum: hangi masaustu ortami calissin?
+# masaustu=/bin/windowserver   (varsayilan)
+# masaustu=yok                 (sadece metin konsolu)
+masaustu=/bin/windowserver
