@@ -179,6 +179,7 @@ struct lum_msg {
 };
 /* kernel mesajlari (sender == 0): data'nin ilk 4 bayti tur */
 enum { KMSG_INPUT = 1, KMSG_PROC_EXIT, KMSG_NOTIFY };
+#define KMSG_INJECT_REPLY (-0x4B4D)   /* Linux tabani: root sureclerin (VNC) enjekte ettigi kernel mesaji isareti (reply alani) */
 enum { IN_KEY = 1, IN_MOUSE, IN_MOUSE_ABS };
 struct lum_input {
     uint32_t kmsg;              /* KMSG_INPUT */

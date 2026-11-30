@@ -38,13 +38,10 @@ static int state;
 static struct lum_blkinfo devs[32];
 static int ndev, src = -1;              /* src: canli sistemin RAM diski */
 static int cand[32], ncand, sel = -1;   /* uygun hedef diskler */
+#ifndef LUM_LINUX
 static struct super ssb;                /* kaynak superblok */
+#endif
 static char err[160];
-
-/* kopyalama durumu */
-static uint32_t cur_blk, new_total, part_sectors;
-static uint8_t *buf;
-static int phase;                       /* 0 bloklar, 1 ref tablosu, 2 superblok + MBR, 3 dogrulama */
 
 static int bio(int write, int dev, uint64_t lba, uint32_t n, void *p) {
     struct lum_blkio io = {dev, n, lba, p};
@@ -56,6 +53,12 @@ static void fmt_size(uint64_t sectors, char *out, size_t n) {
     if (mb >= 1024) snprintf(out, n, "%lu,%lu GB", mb / 1024, (mb % 1024) * 10 / 1024);
     else snprintf(out, n, "%lu MB", mb);
 }
+
+#ifndef LUM_LINUX
+/* kopyalama durumu */
+static uint32_t cur_blk, new_total, part_sectors;
+static uint8_t *buf;
+static int phase;                       /* 0 bloklar, 1 ref tablosu, 2 superblok + MBR, 3 dogrulama */
 
 static void scan(void) {
     ndev = blk_list(devs, 32);
@@ -196,6 +199,282 @@ static int percent(void) {
     return 94 + phase * 2;
 }
 
+
+static void confirm_text(char *t, size_t n) {
+    uint64_t mb = (devs[cand[sel]].sectors - LUMFS_LBA) / 2048;
+    if (mb > 16384) mb = 16384;
+    snprintf(t, n, "Sistem bölümü: %lu MB (LumFS). Kopyalanacak: %lu MB.", mb, (uint64_t)ssb.hwm * 4096 / 1048576);
+}
+static void copy_text(char *t, size_t n) {
+    snprintf(t, n, phase == 0 ? "Sistem dosyaları kopyalanıyor (%u / %u MB)" :
+                   phase == 1 ? "Dosya sistemi diske göre büyütülüyor" :
+                   phase == 2 ? "Önyükleyici yazılıyor" : "Doğrulanıyor",
+             cur_blk / 256, ssb.hwm / 256);
+}
+#else
+/* ---------------------------------------------------------------- Linux tabani
+ *  Disk duzeni (MBR):
+ *    1. bolum  FAT32, ESP (0xEF, etkin), 1 GB: Limine, cekirdek, initrd, sistem/ (Firefox, kutuphaneler)
+ *    2. bolum  ext2 "LUMANOV-VERI": kalici /home, /etc degisiklikleri (init baglar)
+ *  Kaynak: acilis ortami (/media/sistem: CD ya da USB). Dosyalar parca parca kopyalanir. */
+#define ORTAM "/media/sistem"
+#define HEDEF "/mnt/hedef"
+#define HEDEF_VERI "/mnt/veri"              /* sistem/usr (kutuphaneler, Firefox) ext2'ye: overlayfs FAT'i kabul etmez */
+static struct { char path[160]; uint64_t size; bool dir; } *flist;
+static int nfiles, cur_file, phase;
+static uint64_t total_bytes, done_bytes, cur_off;
+static int in_fd = -1, out_fd = -1;
+static uint32_t p1_start = 2048, p1_size, p2_start, p2_size;
+static char hedef_dev[32], part1[40], part2[40];
+static uint8_t *buf;
+
+static int run(char *const argv[]) {
+    int pid = spawn(argv[0], argv, 0);
+    return pid < 0 ? pid : wait(pid);
+}
+
+static void walk(const char *rel) {
+    char full[256];
+    snprintf(full, sizeof full, ORTAM "/%s", rel);
+    struct lum_dirent e;
+    for (int i = 0; readdir(full, i, &e) > 0; i++) {
+        if (nfiles % 256 == 0) flist = realloc(flist, (size_t)(nfiles + 256) * sizeof *flist);
+        snprintf(flist[nfiles].path, sizeof flist[0].path, "%s%s%s", rel, rel[0] ? "/" : "", e.name);
+        flist[nfiles].dir = e.type == FT_DIR;
+        flist[nfiles].size = e.size;
+        if (!flist[nfiles].dir) total_bytes += e.size;
+        nfiles++;
+        if (e.type == FT_DIR) walk(flist[nfiles - 1].path);
+    }
+}
+
+static void scan(void) {
+    ndev = blk_list(devs, 32);
+    src = -1; ncand = 0;
+    if (ndev < 0) { state = S_DENIED; return; }
+    struct lum_stat st;
+    if (stat(ORTAM "/sistem/LUMANOVOS", &st) == 0) src = 0;      /* acilis ortami var */
+    for (int i = 0; i < ndev; i++) {
+        struct lum_blkinfo *d = &devs[i];
+        if (!d->kind || d->is_part || d->is_root) continue;
+        if (d->sectors < (uint64_t)3 * 1024 * 2048) continue;    /* en az 3 GB */
+        /* acilis ortaminin bulundugu disk listelenmez */
+        bool medium = false;
+        int fd = open("/proc/mounts", O_RDONLY);
+        if (fd >= 0) {
+            static char mb[4096];
+            long n = read(fd, mb, sizeof mb - 1);
+            close(fd);
+            if (n > 0) {
+                mb[n] = 0;
+                char pat[48];
+                snprintf(pat, sizeof pat, "/dev/%s", d->name);
+                for (char *l = mb; l && *l; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : 0)
+                    if (!strncmp(l, pat, strlen(pat)) && strstr(l, ORTAM)) medium = true;
+            }
+        }
+        if (medium) continue;
+        cand[ncand++] = i;
+    }
+    if (sel >= ncand) sel = -1;
+    if (ncand == 1) sel = 0;
+}
+
+static bool fail(const char *m) {
+    snprintf(err, sizeof err, "%s", m);
+    if (in_fd >= 0) close(in_fd);
+    if (out_fd >= 0) close(out_fd);
+    in_fd = out_fd = -1;
+    char *um[] = {"/usr/bin/umount", HEDEF, 0};
+    run(um);
+    char *um2[] = {"/usr/bin/umount", HEDEF_VERI, 0};
+    run(um2);
+    state = S_FAIL;
+    return false;
+}
+
+static bool start_install(void) {
+    struct lum_blkinfo *d = &devs[cand[sel]];
+    snprintf(hedef_dev, sizeof hedef_dev, "/dev/%s", d->name);
+    bool num = d->name[strlen(d->name) - 1] >= '0' && d->name[strlen(d->name) - 1] <= '9';
+    snprintf(part1, sizeof part1, "%s%s1", hedef_dev, num ? "p" : "");
+    snprintf(part2, sizeof part2, "%s%s2", hedef_dev, num ? "p" : "");
+    uint64_t secs = d->sectors > 0xFFFFFFFFull ? 0xFFFFFFFFull : d->sectors;   /* MBR siniri: 2 TB */
+    p1_size = 1024u * 2048u;                                    /* 1 GB */
+    p2_start = p1_start + p1_size;
+    p2_size = (uint32_t)(secs - p2_start);
+    if (!buf) buf = malloc(4 << 20);
+    if (!buf) return fail("Bellek yetersiz.");
+    /* bolum tablosu: ilk 1 MB temizlenir, sonra MBR */
+    memset(buf, 0, 2048 * 512);
+    for (int i = 0; i < 2048; i += 256) if (bio(1, cand[sel], (uint64_t)i, 256, buf + (size_t)i * 512) < 0) return fail("Diske yazılamadı (yetki ya da disk hatası).");
+    uint8_t *mbr = buf;
+    uint8_t *e1 = mbr + 446, *e2 = mbr + 462;
+    e1[0] = 0x80; e1[1] = 0xFE; e1[2] = 0xFF; e1[3] = 0xFF; e1[4] = 0xEF; e1[5] = 0xFE; e1[6] = 0xFF; e1[7] = 0xFF;
+    memcpy(e1 + 8, &p1_start, 4); memcpy(e1 + 12, &p1_size, 4);
+    e2[0] = 0x00; e2[1] = 0xFE; e2[2] = 0xFF; e2[3] = 0xFF; e2[4] = 0x83; e2[5] = 0xFE; e2[6] = 0xFF; e2[7] = 0xFF;
+    memcpy(e2 + 8, &p2_start, 4); memcpy(e2 + 12, &p2_size, 4);
+    uint32_t sig;
+    getrandom(&sig, 4);
+    memcpy(mbr + 440, &sig, 4);
+    mbr[510] = 0x55; mbr[511] = 0xAA;
+    if (bio(1, cand[sel], 0, 1, mbr) < 0) return fail("Bölüm tablosu yazılamadı.");
+    /* eski dosya sistemi izleri: bolum baslarini sifirla */
+    memset(buf, 0, 2048 * 512);
+    bio(1, cand[sel], p1_start, 2048, buf);
+    bio(1, cand[sel], p2_start, 2048, buf);
+    char *rr[] = {"/usr/bin/blockdev", "--rereadpt", hedef_dev, 0};
+    run(rr);
+    sleep_ms(1500);                                             /* cekirdek yeni bolumleri olustursun */
+    char *mk1[] = {"/sbin/mkdosfs", "-F", "32", "-n", "LUMANOV", part1, 0};
+    if (run(mk1) != 0) return fail("FAT32 bölümü biçimlendirilemedi.");
+    char *mk2[] = {"/sbin/mke2fs", "-q", "-L", "LUMANOV-VERI", part2, 0};
+    if (run(mk2) != 0) return fail("Veri bölümü (ext2) biçimlendirilemedi.");
+    mkdir("/mnt");
+    mkdir(HEDEF);
+    char *mt[] = {"/usr/bin/mount", "-t", "vfat", part1, HEDEF, 0};
+    if (run(mt) != 0) return fail("Sistem bölümü bağlanamadı.");
+    mkdir(HEDEF_VERI);
+    char *mt2[] = {"/usr/bin/mount", "-t", "ext4", part2, HEDEF_VERI, 0};
+    if (run(mt2) != 0) return fail("Veri bölümü bağlanamadı.");
+    mkdir(HEDEF_VERI "/sistem");
+    nfiles = 0; total_bytes = 0; done_bytes = 0; cur_file = 0; cur_off = 0;
+    walk("");
+    phase = 0;
+    state = S_COPY;
+    return true;
+}
+
+static bool copy_some(void) {
+    uint64_t budget = 4 << 20;                                  /* adim basina en fazla 4 MB */
+    while (budget && cur_file < nfiles) {
+        char src2[256], dst[256];
+        snprintf(src2, sizeof src2, ORTAM "/%s", flist[cur_file].path);
+        /* sistem/usr/... -> veri bolumu, digerleri -> FAT sistem bolumu */
+        if (!strncmp(flist[cur_file].path, "sistem/usr", 10)) snprintf(dst, sizeof dst, HEDEF_VERI "/%s", flist[cur_file].path);
+        else snprintf(dst, sizeof dst, HEDEF "/%s", flist[cur_file].path);
+        if (flist[cur_file].dir) { mkdir(dst); cur_file++; continue; }
+        if (in_fd < 0) {
+            in_fd = open(src2, O_RDONLY);
+            out_fd = open(dst, O_WRONLY | O_CREAT | O_TRUNC);
+            if (in_fd < 0 || out_fd < 0) return fail("Dosya kopyalanamadı.");
+            cur_off = 0;
+        }
+        long n = read(in_fd, buf, budget < (4u << 20) ? budget : (4u << 20));
+        if (n < 0) return fail("Okuma hatası (ortam).");
+        if (n > 0 && write(out_fd, buf, (size_t)n) != n) return fail("Yazma hatası: hedef disk dolu olabilir.");
+        cur_off += (uint64_t)n;
+        done_bytes += (uint64_t)n;
+        budget -= (uint64_t)n < budget ? (uint64_t)n : budget;
+        if (n == 0) {
+            close(in_fd); close(out_fd); in_fd = out_fd = -1;
+            struct lum_stat st;                                 /* calistirma izni korunur (Firefox, kutuphaneler) */
+            if (stat(src2, &st) == 0 && (st.mode & 0111)) chmod(dst, (int)(st.mode & 0777));
+            cur_file++;
+        }
+    }
+    return true;
+}
+
+static bool finish(void) {
+    /* diskten acilis yapilandirmasi */
+    static const char conf[] =
+        "# LumanovOS - Limine onyukleyici (diske kurulu)\ntimeout: 2\ninterface_branding: LumanovOS\n\n"
+        "/LumanovOS\n    protocol: linux\n    path: boot():/boot/vmlinuz\n    module_path: boot():/boot/initrd.img\n"
+        "    cmdline: quiet lumanov.ortam=disk\n\n"
+        "/LumanovOS (metin modu, kurtarma kabugu)\n    protocol: linux\n    path: boot():/boot/vmlinuz\n"
+        "    module_path: boot():/boot/initrd.img\n    cmdline: lumanov.kabuk lumanov.ortam=disk\n";
+    /* canli sistemin "console=" parametreleri (seri konsol) kurulu sisteme de gecsin */
+    char ek[128] = "", cl[512];
+    int cf = open("/proc/cmdline", O_RDONLY);
+    long cn = cf >= 0 ? read(cf, cl, sizeof cl - 1) : 0;
+    if (cf >= 0) close(cf);
+    if (cn > 0) {
+        cl[cn] = 0;
+        for (char *tok = cl; *tok;) {
+            char *end = tok;
+            while (*end && *end != ' ' && *end != '\n') end++;
+            size_t el = strlen(ek), tl = (size_t)(end - tok);
+            if (!strncmp(tok, "console=", 8) && el + tl + 2 < sizeof ek) {
+                memcpy(ek + el, tok, tl);
+                ek[el + tl] = ' ';
+                ek[el + tl + 1] = 0;
+            }
+            tok = *end ? end + 1 : end;
+        }
+    }
+    static char conf2[sizeof conf + 256];
+    char *dst = conf2;
+    for (const char *src = conf; *src;) {
+        if (!strncmp(src, "cmdline: ", 9)) { memcpy(dst, "cmdline: ", 9); dst += 9; src += 9; memcpy(dst, ek, strlen(ek)); dst += strlen(ek); }
+        else *dst++ = *src++;
+    }
+    *dst = 0;
+    int fd = open(HEDEF "/boot/limine/limine.conf", O_WRONLY | O_CREAT | O_TRUNC);
+    if (fd < 0) return fail("Önyükleyici ayarı yazılamadı.");
+    write(fd, conf2, strlen(conf2));
+    close(fd);
+    sync();
+    char *um[] = {"/usr/bin/umount", HEDEF, 0};
+    if (run(um) != 0) return fail("Sistem bölümü ayrılamadı.");
+    char *um2[] = {"/usr/bin/umount", HEDEF_VERI, 0};
+    run(um2);
+    /* Limine BIOS kodu: MBR + MBR sonrasi bosluk (bolum tablosu korunur) */
+    fd = open(ORTAM "/boot/limine/limine-bios-hdd.bin", O_RDONLY);
+    if (fd < 0) return fail("limine-bios-hdd.bin bulunamadı.");
+    long n = read(fd, buf + 512 * 1024, 512 * 1024);
+    close(fd);
+    if (n < 1024 || n > 512 * 1024) return fail("Limine BIOS imajı bozuk.");
+    uint8_t *img = buf + 512 * 1024;
+    uint8_t *mbr = buf;
+    if (bio(0, cand[sel], 0, 1, mbr) < 0) return fail("MBR okunamadı.");
+    uint8_t ts[6], tbl[70];
+    memcpy(ts, mbr + 218, 6);
+    memcpy(tbl, mbr + 440, 70);
+    memcpy(mbr, img, 512);
+    uint64_t loc = 512;
+    memcpy(mbr + 0x1A4, &loc, 8);
+    memcpy(mbr + 218, ts, 6);
+    memcpy(mbr + 440, tbl, 70);
+    mbr[510] = 0x55; mbr[511] = 0xAA;
+    uint32_t s2 = (uint32_t)((n - 512 + 511) / 512);
+    memset(buf + 512, 0, (size_t)s2 * 512);
+    memcpy(buf + 512, img + 512, (size_t)(n - 512));
+    if (bio(1, cand[sel], 1, s2, buf + 512) < 0) return fail("Önyükleyici yazılamadı.");
+    if (bio(1, cand[sel], 0, 1, mbr) < 0) return fail("MBR yazılamadı.");
+    return true;
+}
+
+static bool verify(void) {
+    uint8_t sec[512];
+    if (bio(0, cand[sel], 0, 1, sec) < 0 || sec[510] != 0x55 || sec[511] != 0xAA || sec[446 + 4] != 0xEF)
+        return fail("Doğrulama: bölüm tablosu okunamadı.");
+    return true;
+}
+
+static void step(void) {
+    if (phase == 0) { if (!copy_some()) return; if (cur_file >= nfiles) phase = 1; }
+    else if (phase == 1) { if (finish()) phase = 2; }
+    else if (phase == 2) { if (verify()) state = S_DONE; }
+}
+
+static int percent(void) {
+    if (state == S_DONE) return 100;
+    if (phase == 0) return total_bytes ? (int)(done_bytes * 95 / total_bytes) : 0;
+    return 95 + phase * 2;
+}
+
+static void confirm_text(char *t, size_t n) {
+    snprintf(t, n, "1 GB sistem bölümü (FAT32) + %lu MB kalıcı veri bölümü (ext2) oluşturulacak.",
+             (unsigned long)((devs[cand[sel]].sectors - 2048 - 1024 * 2048) / 2048));
+}
+static void copy_text(char *t, size_t n) {
+    snprintf(t, n, phase == 0 ? "Sistem dosyaları kopyalanıyor (%lu / %lu MB)" :
+                   phase == 1 ? "Önyükleyici yazılıyor" : "Doğrulanıyor",
+             (unsigned long)(done_bytes >> 20), (unsigned long)(total_bytes >> 20));
+}
+#endif
+
 /* ---------------------------------------------------------------- arayuz */
 static rect_t btn_next(void)  { return rect_make(WIN_W - 160, WIN_H - 56, 136, 34); }
 static rect_t btn_back(void)  { return rect_make(WIN_W - 310, WIN_H - 56, 136, 34); }
@@ -244,14 +523,18 @@ static void draw(window_t *w) {
         para(c, 130, "Şu an LumanovOS'u RAM'den deniyorsun: yaptığın değişiklikler kapatınca kaybolur. "
                      "Kurulum, sistemi bilgisayarın (ya da sanal makinenin) sabit diskine kopyalar; "
                      "sonra ISO olmadan, kalıcı olarak açılır.", UI_TEXT);
+#ifdef LUM_LINUX
+        para(c, 250, "Gereken: en az 3 GB disk. 1 GB sistem bölümü, kalanı belgelerin ve ayarların için kalıcı alan olur.", UI_DIM);
+#else
         para(c, 250, "Gereken: en az 512 MB disk. Disk ne kadar büyükse (16 GB'a kadar) o kadar boş yer kalır.", UI_DIM);
+#endif
         if (src < 0) para(c, 300, "Canlı sistem diski bulunamadı: kurulum yapılamaz.", UI_RED);
         ui_button(c, btn_back(), "Denemeye Devam", false);
         ui_button(c, btn_next(), "Kur", true);
         break;
     case S_DISK:
         heading(c, "Disk Seç", "LumanovOS hangi diske kurulsun?");
-        if (!ncand) para(c, 150, "Uygun disk bulunamadı. Sanal makineye en az 512 MB'lık boş bir disk ekleyip "
+        if (!ncand) para(c, 150, "Uygun disk bulunamadı. Sanal makineye en az 3 GB'lık boş bir disk ekleyip "
                                  "(SATA ya da IDE) sistemi yeniden başlat.", UI_RED);
         for (int i = 0; i < ncand && i < 3; i++) {
             struct lum_blkinfo *d = &devs[cand[i]];
@@ -274,9 +557,7 @@ static void draw(window_t *w) {
         snprintf(t, sizeof t, "%s (%s, %s) diskindeki TÜM veriler silinecek ve LumanovOS kurulacak.",
                  d->name, d->model[0] ? d->model : "disk", sz);
         para(c, 140, t, UI_RED);
-        uint64_t mb = (d->sectors - LUMFS_LBA) / 2048;
-        if (mb > 16384) mb = 16384;
-        snprintf(t, sizeof t, "Sistem bölümü: %lu MB (LumFS). Kopyalanacak: %lu MB.", mb, (uint64_t)ssb.hwm * 4096 / 1048576);
+        confirm_text(t, sizeof t);
         para(c, 210, t, UI_DIM);
         ui_button(c, btn_back(), "Geri", false);
         ui_button(c, btn_next(), "Sil ve Kur", true);
@@ -284,10 +565,7 @@ static void draw(window_t *w) {
     }
     case S_COPY:
         heading(c, "Kuruluyor…", devs[cand[sel]].name);
-        snprintf(t, sizeof t, phase == 0 ? "Sistem dosyaları kopyalanıyor (%u / %u MB)" :
-                              phase == 1 ? "Dosya sistemi diske göre büyütülüyor" :
-                              phase == 2 ? "Önyükleyici yazılıyor" : "Doğrulanıyor",
-                 cur_blk / 256, ssb.hwm / 256);
+        copy_text(t, sizeof t);
         para(c, 150, t, UI_TEXT);
         ui_bar(c, rect_make(32, 190, WIN_W - 64, 10), percent(), UI_ACCENT);
         snprintf(t, sizeof t, "%%%d", percent());
@@ -296,8 +574,13 @@ static void draw(window_t *w) {
         break;
     case S_DONE:
         heading(c, "Kurulum Tamamlandı", "LumanovOS diske kuruldu");
+#ifdef LUM_LINUX
+        para(c, 130, "Yeniden başlatmadan önce ISO'yu (sanal CD) ya da USB belleği çıkar. VirtualBox: Aygıtlar > "
+                     "Optik Sürücüler > Diski sanal sürücüden çıkar. Ardından LumanovOS diskten açılır.", UI_TEXT);
+#else
         para(c, 130, "Yeniden başlatmadan önce ISO'yu (sanal CD) çıkar. VirtualBox: Aygıtlar > Optik Sürücüler > "
                      "Diski sanal sürücüden çıkar. ISO takılı kalırsa sistem yine de diske kurulu LumanovOS'u açar.", UI_TEXT);
+#endif
         para(c, 240, "İlk açılışta aynı kullanıcı ve parola geçerlidir; Sistem Ayarları > Kullanıcılar'dan değiştirebilirsin.", UI_DIM);
         ui_button(c, btn_back(), "Kapat", false);
         ui_button(c, btn_next(), "Yeniden Başlat", true);

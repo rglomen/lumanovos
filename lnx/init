@@ -35,10 +35,7 @@ ortam_bul() {
     done
     return 1
 }
-if [ -n "$ORTAM" ] && ortam_bul; then
-    # /usr: initramfs ustte, ortamdaki sistem/usr altta (salt okunur birlesim)
-    mount -t overlay ortam -o lowerdir=/usr:/media/sistem/sistem/usr /usr || echo "  UYARI: /usr birlestirilemedi"
-fi
+[ -n "$ORTAM" ] && ortam_bul
 # kalici veri bolumu (diske kurulumda): /etc degisiklikleri ve /home saklanir
 VERI=$(findfs LABEL=LUMANOV-VERI 2>/dev/null)
 if [ -n "$VERI" ] && mount -t ext4 "$VERI" /veri 2>/dev/null; then
@@ -49,6 +46,14 @@ if [ -n "$VERI" ] && mount -t ext4 "$VERI" /veri 2>/dev/null; then
     mount --bind /veri/root /root
     echo "  veri  : $VERI (kalici)"
 fi
+# /usr: initramfs ustte, sistem kutuphaneleri (Firefox vb.) altta - salt okunur birlesim.
+# Diske kurulumda veri bolumunde (ext2), CD/USB'de ortamin kendisinde.
+for SUSR in /veri/sistem/usr /media/sistem/sistem/usr; do
+    if [ -d "$SUSR" ]; then
+        mount -t overlay sistem -o lowerdir=/usr:$SUSR /usr || echo "  UYARI: /usr birlestirilemedi ($SUSR)"
+        break
+    fi
+done
 
 # suruculer: acilista var olan aygitlar (soguk takma) + sonradan takilanlar (mdev -d)
 yukle() {

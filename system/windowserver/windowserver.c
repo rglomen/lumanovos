@@ -538,7 +538,9 @@ static void spawn_app(const char *path, const char *proc, const char *arg) {
     char *argv[] = {(char *)proc, (char *)arg, 0};
     if (!in_session) return;
     chdir(session.home);                        /* uygulama kullanicinin ev dizininde baslar */
-    int pid = spawn(path, argv, SPAWN_DETACH | SPAWN_AS_UID | session.uid << 16);
+    /* canli modda kurulum sihirbazi disklere yazabilmek icin yonetici (root) olarak calisir */
+    bool as_root = live_mode && !strcmp(proc, "kurulum");
+    int pid = spawn(path, argv, SPAWN_DETACH | (as_root ? 0 : SPAWN_AS_UID | session.uid << 16));
     if (pid < 0) { printf("[ws] %s baslatilamadi: %d\n", path, pid); return; }
     for (int i = 0; i < DOCK_APPS; i++)         /* dock simgesi pencere acilana dek ziplar */
         if (!strcmp(apps[i].proc, proc)) { bounce_t0[i] = ticks() | 1; add_dirty(dock_area()); }
@@ -2740,7 +2742,7 @@ static void handle_ctl(struct lum_msg *m) {
 static void handle_msg(struct lum_msg *m) {
     uint32_t op = *(uint32_t *)m->data;
     /* kernel mesajlari; Linux tabaninda uzak masaustu (VNC, root) girdisi de buradan gelir */
-    if (m->sender == 0 || (m->uid == 0 && op == KMSG_INPUT && m->sender != getpid())) {
+    if (m->sender == 0 || (m->uid == 0 && m->reply == KMSG_INJECT_REPLY && op == KMSG_INPUT)) {
         if (op == KMSG_INPUT) {
             struct lum_input *e = (struct lum_input *)m->data;
             if (e->type == IN_KEY) wm_key_event(e->key, e->ch, e->mods);

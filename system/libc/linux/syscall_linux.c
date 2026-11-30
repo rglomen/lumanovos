@@ -270,6 +270,24 @@ int fsinfo(struct lum_fsinfo *fi) {
             }
             l = nl ? nl + 1 : 0;
         }
+    /* diske kurulu sistem: kok RAM'de ama /veri (kalici bolum) bagli -> canli degil */
+    if (fi->live && read_file("/proc/self/mountinfo", mi, sizeof mi) > 0) {
+        char *v = strstr(mi, " /veri ");
+        if (v) {
+            fi->live = 0;
+            char *dash = strstr(v, " - ");
+            if (dash) {
+                char *src = strchr(dash + 3, ' ');
+                if (src) {
+                    src++;
+                    char *e = strchr(src, ' ');
+                    if (e) *e = 0;
+                    const char *b2 = strrchr(src, '/');
+                    strlcpy(fi->device, b2 ? b2 + 1 : src, sizeof fi->device);
+                }
+            }
+        }
+    }
     return 0;
 }
 
@@ -730,6 +748,7 @@ int input_inject(const struct lum_input *e) {
     struct lum_msg m;
     memset(&m, 0, sizeof m);
     m.len = sizeof *e;
+    m.reply = KMSG_INJECT_REPLY;
     memcpy(m.data, e, sizeof *e);
     return port_send(ws, &m);
 }
