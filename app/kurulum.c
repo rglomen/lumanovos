@@ -357,7 +357,11 @@ static bool copy_some(void) {
         if (in_fd < 0) {
             in_fd = open(src2, O_RDONLY);
             out_fd = open(dst, O_WRONLY | O_CREAT | O_TRUNC);
-            if (in_fd < 0 || out_fd < 0) return fail("Dosya kopyalanamadı.");
+            if (in_fd < 0 || out_fd < 0) {
+                char m[200];
+                snprintf(m, sizeof m, "Dosya kopyalanamadı: %s", flist[cur_file].path);
+                return fail(m);
+            }
             cur_off = 0;
         }
         long n = read(in_fd, buf, budget < (4u << 20) ? budget : (4u << 20));

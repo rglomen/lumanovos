@@ -323,6 +323,61 @@ wallpaper_style: centered
 """
 
 
+# masaustu / dizustu donanim yazilimi (Debian non-free-firmware; dagitilabilir ikili dosyalar)
+FIRMWARE_PKGS = ["firmware-iwlwifi", "firmware-realtek", "firmware-mediatek", "firmware-atheros", "firmware-brcm80211",
+                 "firmware-intel-graphics", "firmware-amd-graphics", "firmware-misc-nonfree", "firmware-sof-signed",
+                 "firmware-intel-sound", "firmware-cirrus", "bluez-firmware"]
+
+
+def firmware_dir():
+    """paketleri indirip acar; sikistirilmamis dosyalari xz'ler (cekirdek .xz firmware yukler)"""
+    out = os.path.join(CACHE, "firmware")
+    mark = os.path.join(out, ".tamam2-" + str(len(FIRMWARE_PKGS)))
+    if os.path.exists(mark):
+        return out
+    path = os.path.join(CACHE, "Packages-" + SUITE + "-nff")
+    if not os.path.exists(path):
+        data = lzma.decompress(fetch("%sdists/%s/non-free-firmware/binary-amd64/Packages.xz" % (MIRROR, SUITE)))
+        open(path, "wb").write(data)
+    pk, cur = {}, {}
+    for line in open(path, encoding="utf-8", errors="replace"):
+        if not line.strip():
+            if "Package" in cur:
+                pk.setdefault(cur["Package"], cur)
+            cur = {}
+        elif line[0] not in " \t":
+            k, _, v = line.partition(":")
+            cur[k] = v.strip()
+    raw = os.path.join(CACHE, "firmware-ham")
+    shutil.rmtree(raw, ignore_errors=True)
+    for n in FIRMWARE_PKGS:
+        deb_extract(get_deb(pk, n), raw)
+    shutil.rmtree(out, ignore_errors=True)
+    src = os.path.join(raw, "usr/lib/firmware")
+    nfiles = 0
+    for d, dirs, fs in os.walk(src):
+        for f in fs:
+            p = os.path.join(d, f)
+            rel = os.path.relpath(p, src)
+            if not os.path.exists(p):                 # kirik baglanti
+                continue
+            if len(f) + 3 > 60:                         # uzun adlar (Raspberry Pi kart dosyalari): lum_dirent siniri
+                continue
+            data = open(p, "rb").read()
+            if f.endswith((".xz", ".zst")):
+                dst = os.path.join(out, rel)
+            else:
+                dst = os.path.join(out, rel + ".xz")
+                data = lzma.compress(data, format=lzma.FORMAT_XZ, check=lzma.CHECK_CRC32, preset=6)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            open(dst, "wb").write(data)
+            nfiles += 1
+    shutil.rmtree(raw, ignore_errors=True)
+    open(mark, "w").close()
+    print("  firmware: %d dosya" % nfiles)
+    return out
+
+
 def iso_kok(kok, lim):
     """ISO icerigi: /boot (cekirdek, initrd, Limine), /EFI, /sistem (Linux kutuphaneleri, Firefox)"""
     shutil.rmtree(kok, ignore_errors=True)
@@ -360,6 +415,9 @@ def iso_kok(kok, lim):
         if rel.endswith(".so") or ".so." in rel or "firefox-esr/firefox" in rel or rel.endswith("glxtest") or rel.endswith("vaapitest"):
             os.chmod(dst, 0o755)
         n += 1
+    # donanim yazilimi: /usr/lib/firmware (= /lib/firmware)
+    fw = firmware_dir()
+    shutil.copytree(fw, os.path.join(sis, "usr/lib/firmware"), ignore=shutil.ignore_patterns(".tamam*"))
     # depoda tutulan Firefox ayarlari ve ICU verisi
     for rel in ("usr/lib/firefox-esr/browser/defaults/preferences/lumanov.js",
                 "usr/lib/firefox-esr/distribution/policies.json", "usr/share/icu/74.2/icudt74l.dat"):
