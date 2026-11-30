@@ -55,7 +55,7 @@ PROGS    := $(wildcard systemapp/*.c app/*.c system/windowserver/*.c)
 BINS     := $(addprefix $(BUILD)/bin/,$(basename $(notdir $(PROGS))))
 ROOTFS   := $(shell find rootfs -type f)
 
-.PHONY: all uefi run run-uefi run-nogui run-ahci run-usb run-iso iso dist clean linux hazirla
+.PHONY: all uefi run run-uefi run-nogui run-ahci run-usb run-iso iso dist clean linux hazirla lnx run-lnx run-lnx-kabuk
 .SECONDARY:
 all: $(BUILD)/.boot-stamp $(BUILD)/.fs-stamp $(BUILD)/efiboot.img
 
@@ -239,6 +239,40 @@ dist: iso
 	@chmod +x $(DIST)/*.sh
 	@cd $(BUILD)/dist && rm -f LumanovOS-$(VERSION).zip && zip -qr LumanovOS-$(VERSION).zip LumanovOS-$(VERSION)
 	@echo "  DIST $(BUILD)/dist/LumanovOS-$(VERSION).zip"
+
+# ---- Linux tabani: Debian cekirdegi + busybox + bizim kullanici alanimiz (lnx/)
+#      libc ayni, yalnizca sistem cagrisi katmani Linux'a gore (system/libc/linux/)
+LNX_SRC      := $(filter-out system/libc/syscall.c,$(LIBC_SRC)) system/libc/linux/syscall_linux.c
+LNX_LIBC_OBJ := $(BUILD)/lnxobj/crt0_linux.o $(patsubst %.c,$(BUILD)/lnxobj/%.o,$(LNX_SRC))
+LNX_BINS     := $(addprefix $(BUILD)/lnx/ek/bin/,$(basename $(notdir $(PROGS))))
+
+$(BUILD)/lnxobj/crt0_linux.o: system/libc/linux/crt0_linux.asm
+	@mkdir -p $(dir $@)
+	@$(NASM) -f elf64 $< -o $@
+
+$(BUILD)/lnxobj/%.o: %.c $(UHDRS)
+	@mkdir -p $(dir $@)
+	@echo "  LCC  $<"
+	@$(ZIG) cc $(UCFLAGS) -DLUM_LINUX $(LNX_EXTRA) -c $< -o $@
+
+define lnx_link
+$(BUILD)/lnx/ek/bin/%: $(BUILD)/lnxobj/$(1)/%.o $(LNX_LIBC_OBJ) system/libc/linux/lnx.ld
+	@mkdir -p $$(dir $$@)
+	@$(ZIG) ld.lld -T system/libc/linux/lnx.ld -nostdlib -static --gc-sections --strip-all -z max-page-size=0x1000 -o $$@ $(LNX_LIBC_OBJ) $$<
+endef
+$(eval $(call lnx_link,app))
+$(eval $(call lnx_link,systemapp))
+$(eval $(call lnx_link,system/windowserver))
+
+lnx: $(LNX_BINS) rootfs/etc/sistem.luf lnx/hazirla.py lnx/init
+	@python3 -I lnx/hazirla.py $(BUILD)/lnx/ek
+
+LNX_QEMU = $(QEMU) $(ACCEL) -smp 4 -m 2048M -no-reboot -kernel $(BUILD)/lnx/vmlinuz -initrd $(BUILD)/lnx/initrd.img \
+           -vga std -device qemu-xhci -device usb-tablet -device usb-kbd -nic user,model=e1000
+run-lnx: lnx
+	$(LNX_QEMU) -append "vga=0x361 quiet" -serial stdio
+run-lnx-kabuk: lnx
+	$(LNX_QEMU) -append "console=ttyS0 lumanov.kabuk" -nographic
 
 # Firefox ESR + Linux kutuphaneleri (Alpine Linux, ~270 MB, SHA-256 dogrulamali)
 linux:

@@ -1,0 +1,51 @@
+#!/usr/bin/sh
+# LumanovOS (Linux tabani) - ilk betik: dosya sistemleri, suruculer, ag; sonra busybox init.
+export PATH=/usr/bin:/sbin:/bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev 2>/dev/null
+mkdir -p /dev/pts /dev/shm /tmp /run
+mount -t devpts devpts /dev/pts
+mount -t tmpfs -o mode=1777 shm /dev/shm
+mount -t tmpfs -o mode=1777 tmp /tmp
+mount -t tmpfs run /run
+echo "1 4 1 7" > /proc/sys/kernel/printk
+echo 512 > /proc/sys/net/unix/max_dgram_qlen          # mesaj kapilari (pencere sunucusu) kuyrugu
+
+echo
+echo "  LumanovOS - Linux $(uname -r) tabani"
+
+# suruculer: acilista var olan aygitlar (soguk takma) + sonradan takilanlar (mdev -d)
+yukle() {
+    find /sys/devices -name modalias -exec cat {} + 2>/dev/null | sort -u | while read a; do
+        modprobe -q -b "$a" 2>/dev/null
+    done
+}
+yukle; yukle
+mdev -s
+mdev -d 2>/dev/null
+# USB gibi gec beliren aygitlar (denetleyici surucusu yuklendikten sonra numaralanir)
+( for i in 1 2 3 4 5 6 8 10 15 20; do sleep 1; yukle; done ) &
+echo "  surucu: $(wc -l < /proc/modules) modul, ekran: $(cat /sys/class/graphics/fb0/virtual_size 2>/dev/null)"
+
+hostname -F /etc/hostname 2>/dev/null
+ip link set lo up
+for n in /sys/class/net/*; do
+    n=${n##*/}; [ "$n" = lo ] && continue
+    ip link set "$n" up && udhcpc -q -b -i "$n" -s /etc/udhcpc.sh >/dev/null 2>&1 &
+done
+
+chown -R 1000:1000 /home/lumanov 2>/dev/null
+chmod 700 /home/lumanov
+
+# surec yoneticisi (PID 1): sahipsiz surecleri toplar, gorevleri yeniden baslatir
+: > /etc/inittab
+if ! grep -q lumanov.kabuk /proc/cmdline; then
+    echo "::respawn:/bin/windowserver" >> /etc/inittab
+fi
+if grep -q console=ttyS0 /proc/cmdline || grep -q lumanov.kabuk /proc/cmdline; then
+    echo "::respawn:/usr/bin/cttyhack /usr/bin/sh -l" >> /etc/inittab
+fi
+echo "::ctrlaltdel:/usr/bin/reboot" >> /etc/inittab
+echo "::shutdown:/usr/bin/sync" >> /etc/inittab
+exec /usr/bin/init

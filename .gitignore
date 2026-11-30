@@ -8,6 +8,7 @@
 /tools/bin/
 /tools/.zig-cache/
 /tools/.alpine-cache/
+/tools/.debian-cache/
 /tools/linuxtest/ev
 /tools/linuxtest/thr
 

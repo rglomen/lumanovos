@@ -70,6 +70,18 @@ Açılış menüsünde **Enter**'a, giriş ekranında yine **Enter**'a bas (kull
 
 > 💡 **Firefox için:** En az 2 GB RAM ve donanım hızlandırma (macOS'ta HVF, Linux'ta KVM) gerekir. `make run` ikisini de otomatik açar. Firefox'u Dock'tan ya da terminalde `firefox wikipedia.org` ile aç.
 
+### Linux tabanı (deneysel)
+
+Her bilgisayarda sürücü desteği için masaüstümüzü **Debian 13 çekirdeği** üzerinde de çalıştırıyoruz. Çekirdek derlenmez: Debian'ın hazır çekirdeği ve 3500 sürücü modülü indirilir; pencere sunucusu ve uygulamalar aynı kaynak koddan, Linux sistem çağrılarıyla (`system/libc/linux/`) derlenir.
+
+```sh
+make lnx         # build/lnx/vmlinuz + initrd.img (Mac'te ~1 dk, Linux sanal makinesi gerekmez)
+make run-lnx     # QEMU'da masaüstü
+make run-lnx-kabuk   # sadece seri konsol (busybox)
+```
+
+Ayrıntılar: [lnx/hazirla.py](lnx/hazirla.py) (paket indirme, depmod, initramfs), [lnx/init](lnx/init) (sürücü yükleme, ağ).
+
 ### VirtualBox'a kurmak
 
 1. `make dist`
