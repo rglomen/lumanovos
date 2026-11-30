@@ -115,6 +115,7 @@ int  fb_info(struct lum_fbinfo *i)          { return (int)sc(SYS_FB, FB_INFO, (l
 void *fb_map(void)                          { long r = sc(SYS_FB, FB_MAP, 0, 0); return r < 0 ? 0 : (void *)r; }
 int  fb_setmode(int w, int h)               { return (int)sc(SYS_FB, FB_SETMODE, w, h); }
 int  fb_release(void)                       { return (int)sc(SYS_FB, FB_RELEASE, 0, 0); }
+void fb_damage(int x, int y, int w, int h)  { (void)x; (void)y; (void)w; (void)h; }
 int  input_claim(int port)                  { return (int)sc(SYS_INPUT, INPUT_CLAIM, port, 0); }
 const void *fb_map_ro(long old_pages)       { long r = sc(SYS_FB, FB_MAP_RO, old_pages, 0); return r < 0 ? 0 : (const void *)r; }
 int  input_inject(const struct lum_input *e) { return (int)sc(SYS_INPUT, INPUT_INJECT, (long)e, 0); }

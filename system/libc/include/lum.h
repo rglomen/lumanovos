@@ -61,6 +61,7 @@ int      fb_info(struct lum_fbinfo *i);
 void    *fb_map(void);
 int      fb_setmode(int w, int h);
 int      fb_release(void);
+void     fb_damage(int x, int y, int w, int h);   /* cizilen alani ekran kartina bildir (Linux DRM) */
 int      input_claim(int port);
 const void *fb_map_ro(long old_pages);              /* root: ekrani salt-okunur esle */
 int      input_inject(const struct lum_input *e);   /* root: uzak masaustu girdisi */

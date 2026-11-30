@@ -17,6 +17,8 @@
 
 extern int main(int argc, char **argv);
 
+static long read_file(const char *path, char *buf, long max);
+
 static size_t strlcpy(char *d, const char *s, size_t n) {
     size_t l = strlen(s);
     if (n) { size_t c = l < n - 1 ? l : n - 1; memcpy(d, s, c); d[c] = 0; }
@@ -242,7 +244,32 @@ int fsinfo(struct lum_fsinfo *fi) {
     fi->total_inodes = sf[5];
     fi->free_inodes = sf[6];
     strlcpy(fi->label, "LumanovOS", sizeof fi->label);
-    strlcpy(fi->device, "linux", sizeof fi->device);
+    /* kok dosya sistemi: RAM (initramfs) = canli mod, yoksa disk bolumu */
+    static char mi[4096];
+    strlcpy(fi->device, "RAM", sizeof fi->device);
+    fi->live = 1;
+    if (read_file("/proc/self/mountinfo", mi, sizeof mi) > 0)
+        for (char *l = mi; l && *l;) {
+            char *nl = strchr(l, '\n');
+            if (nl) *nl = 0;
+            char *f = l; int k = 0;
+            while (f && k < 4) { f = strchr(f, ' '); if (f) f++; k++; }
+            char *dash = strstr(l, " - ");
+            if (f && f[0] == '/' && f[1] == ' ' && dash) {
+                char type[16] = "", src[64] = "";
+                char *t = dash + 3; int i = 0;
+                while (*t && *t != ' ' && i < 15) type[i++] = *t++;
+                if (*t == ' ') t++;
+                i = 0;
+                while (*t && *t != ' ' && i < 63) src[i++] = *t++;
+                if (strcmp(type, "rootfs") && strcmp(type, "tmpfs") && strcmp(type, "ramfs")) {
+                    fi->live = 0;
+                    const char *b2 = strrchr(src, '/');
+                    strlcpy(fi->device, b2 ? b2 + 1 : src, sizeof fi->device);
+                }
+            }
+            l = nl ? nl + 1 : 0;
+        }
     return 0;
 }
 
@@ -409,8 +436,15 @@ int sysctl(int op, long v) {
         lx_kbd_layout((int)v);
         return 0;
     }
+    case SYSCTL_KBD_REPEAT: {
+        extern void lx_kbd_repeat(int delay_ms, int rate_cps);
+        lx_kbd_repeat((int)(v >> 16), (int)(v & 0xFFFF));
+        return 0;
     }
-    return 0;                               /* ses: henuz yok (ALSA) */
+    case SYSCTL_VOLUME: return (int)sound_call(SND_SET_VOLUME, v);
+    case SYSCTL_MUTE:   return (int)sound_call(SND_SET_MUTE, v);
+    }
+    return -22;
 }
 int reboot(void) { return sysctl(SYSCTL_POWER, 1); }
 
@@ -481,6 +515,19 @@ static int inq_h, inq_t;
 
 void lx_kbd_layout(int us) { k_us = us != 0; }
 
+static int rep_delay = 500, rep_period = 33;
+static void apply_repeat(int fd) {
+    unsigned int r[2] = {(unsigned)rep_delay, (unsigned)rep_period};
+    S3(L_ioctl, fd, 0x40084503 /* EVIOCSREP */, r);       /* klavye olmayan aygitlarda hata verir: sorun degil */
+}
+static int rep_delay_get(void) { return rep_delay; }
+static int rep_period_get(void) { return rep_period; }
+void lx_kbd_repeat(int delay_ms, int rate_cps) {
+    rep_delay = delay_ms > 0 ? delay_ms : 500;
+    rep_period = rate_cps > 0 ? 1000 / rate_cps : 33;
+    for (int i = 0; i < ninputs; i++) if (inputs[i].fd >= 0) apply_repeat(inputs[i].fd);
+}
+
 static void in_push(struct lum_input *e) {
     int nx = (inq_t + 1) % INQ;
     if (nx == inq_h) return;
@@ -488,6 +535,8 @@ static void in_push(struct lum_input *e) {
     inq_t = nx;
 }
 
+static int rep_delay_get(void);
+static int rep_period_get(void);
 static void input_scan(void) {
     char p[32];
     for (int i = 0; i < 32 && ninputs < MAXIN; i++) {
@@ -500,6 +549,8 @@ static void input_scan(void) {
         int idx = ninputs++;
         inputs[idx].fd = fd;
         inputs[idx].num = i;
+        {   unsigned int r[2] = {(unsigned)rep_delay_get(), (unsigned)rep_period_get()};
+            S3(L_ioctl, fd, 0x40084503, r); }
         inputs[idx].abs = false;
         int32_t ai[6];
         /* EVIOCGABS(ABS_X / ABS_Y) = _IOR('E', 0x40 + abs, struct input_absinfo[24 B]) */
@@ -660,7 +711,16 @@ int input_claim(int port) {
     input_scan_ms = uptime_ms();
     return 0;
 }
-int input_inject(const struct lum_input *e) { in_push((struct lum_input *)e); return 0; }
+/* uzak masaustu (VNC, root): olayi pencere sunucusuna KMSG_INPUT olarak ilet */
+int input_inject(const struct lum_input *e) {
+    int ws = port_lookup("windowserver");
+    if (ws < 0) return ws;
+    struct lum_msg m;
+    memset(&m, 0, sizeof m);
+    m.len = sizeof *e;
+    memcpy(m.data, e, sizeof *e);
+    return port_send(ws, &m);
+}
 
 /* ------------------------------------------------------------ mesaj kapilari */
 #define MAXPORT 16
@@ -817,11 +877,156 @@ int port_recv(int port, struct lum_msg *m, long timeout_ms) {
     }
 }
 
-/* ------------------------------------------------------------ ekran */
-static int fb_fd = -1;
+/* ------------------------------------------------------------ ekran
+ * Oncelik DRM/KMS (/dev/dri/card0): gercek mod listesi (EDID), canli cozunurluk
+ * degisimi, "dirty" bildirimi (virtio-gpu, vmwgfx/VirtualBox). Yoksa /dev/fb0
+ * (VESA/EFI framebuffer, tek mod). */
+struct drm_modeinfo {
+    uint32_t clock;
+    uint16_t hdisplay, hsync_start, hsync_end, htotal, hskew;
+    uint16_t vdisplay, vsync_start, vsync_end, vtotal, vscan;
+    uint32_t vrefresh, flags, type;
+    char name[32];
+};
+_Static_assert(sizeof(struct drm_modeinfo) == 68, "drm_modeinfo");
+#define DRM_RES        0xC04064A0
+#define DRM_GETCRTC    0xC06864A1
+#define DRM_SETCRTC    0xC06864A2
+#define DRM_GETENCODER 0xC01464A6
+#define DRM_GETCONN    0xC05064A7
+#define DRM_ADDFB      0xC01C64AE
+#define DRM_RMFB       0xC00464AF
+#define DRM_DIRTYFB    0xC01864B1
+#define DRM_CREATE_DUMB 0xC02064B2
+#define DRM_MAP_DUMB   0xC01064B3
+#define DRM_DESTROY_DUMB 0xC00464B4
+#define DRM_SET_MASTER 0x0000641E
+
+static int fb_fd = -1, drm_fd = -1;
 static struct lum_fbinfo fbi;
+static struct drm_modeinfo drm_modes[64];
+static int drm_nmodes, drm_cur = -1;
+static uint32_t drm_conn, drm_crtc, drm_fb, drm_handle;
+static void *drm_map;
+static uint64_t drm_size;
+
+static bool drm_probe(void) {
+    if (drm_fd >= 0) return true;
+    int fd = (int)S3(L_open, "/dev/dri/card0", O_RDWR | L_O_CLOEXEC, 0);
+    if (fd < 0) return false;
+    S3(L_ioctl, fd, DRM_SET_MASTER, 0);
+    uint32_t crtcs[8] = {0}, conns[8] = {0}, encs[8] = {0};
+    struct { uint64_t fbs, crtcs, conns, encs; uint32_t nfb, ncrtc, nconn, nenc, minw, maxw, minh, maxh; } res;
+    memset(&res, 0, sizeof res);
+    res.crtcs = (uint64_t)crtcs; res.conns = (uint64_t)conns; res.encs = (uint64_t)encs;
+    res.ncrtc = res.nconn = res.nenc = 8;
+    if (S3(L_ioctl, fd, DRM_RES, &res) < 0 || !res.nconn || !res.ncrtc) { close(fd); return false; }
+    /* ilk bagli konnektor */
+    for (uint32_t k = 0; k < res.nconn && k < 8; k++) {
+        struct { uint64_t encs, modes, props, pvals; uint32_t nmodes, nprops, nenc, enc_id, conn_id, type, type_id,
+                 connection, mmw, mmh, subpixel, pad; } c;
+        memset(&c, 0, sizeof c);
+        c.conn_id = conns[k];
+        if (S3(L_ioctl, fd, DRM_GETCONN, &c) < 0) continue;     /* sayilari ogren */
+        if (c.connection != 1 || !c.nmodes) continue;          /* 1 = bagli */
+        uint32_t n = c.nmodes > 64 ? 64 : c.nmodes;
+        static uint32_t encbuf[16];
+        memset(&c, 0, sizeof c);
+        c.conn_id = conns[k];
+        c.modes = (uint64_t)drm_modes; c.nmodes = n;
+        c.encs = (uint64_t)encbuf; c.nenc = 16;
+        if (S3(L_ioctl, fd, DRM_GETCONN, &c) < 0) continue;
+        drm_nmodes = (int)(c.nmodes > 64 ? 64 : c.nmodes);
+        drm_conn = conns[k];
+        /* CRTC: konnektorun su anki kodlayicisinin CRTC'si, yoksa ilki */
+        drm_crtc = crtcs[0];
+        if (c.enc_id) {
+            struct { uint32_t id, type, crtc, possible, clones; } e = {c.enc_id, 0, 0, 0, 0};
+            if (S3(L_ioctl, fd, DRM_GETENCODER, &e) == 0 && e.crtc) drm_crtc = e.crtc;
+        }
+        drm_fd = fd;
+        return true;
+    }
+    close(fd);
+    return false;
+}
+
+/* modlari WxH olarak tekillestir; tercih edilen (type & 8) en basta */
+static void drm_fill_info(void) {
+    memset(&fbi, 0, sizeof fbi);
+    int pref = 0;
+    for (int i = 0; i < drm_nmodes; i++) if (drm_modes[i].type & 8) { pref = i; break; }
+    int order[64], no = 0;
+    order[no++] = pref;
+    for (int i = 0; i < drm_nmodes; i++) if (i != pref) order[no++] = i;
+    for (int k = 0; k < no && fbi.nmodes < 24; k++) {
+        struct drm_modeinfo *m = &drm_modes[order[k]];
+        if (m->hdisplay < 640 || m->vdisplay < 480 || (m->flags & 0x10 /* interlace */)) continue;
+        bool dup = false;
+        for (int j = 0; j < fbi.nmodes; j++) if (fbi.modes[j].w == m->hdisplay && fbi.modes[j].h == m->vdisplay) dup = true;
+        if (dup) continue;
+        fbi.modes[fbi.nmodes].w = (int16_t)m->hdisplay;
+        fbi.modes[fbi.nmodes].h = (int16_t)m->vdisplay;
+        fbi.nmodes++;
+    }
+    fbi.can_switch = 1;
+    strlcpy(fbi.driver, "DRM/KMS", sizeof fbi.driver);
+    char b[64];
+    if (read_file("/sys/class/drm/card0/device/driver/module/drivers", b, sizeof b) <= 0) {
+        /* surucu adi: /sys/class/drm/card0/device/driver baglantisinin son parcasi */
+    }
+}
+
+static int drm_set(int w, int h) {
+    int idx = -1;
+    for (int i = 0; i < drm_nmodes && idx < 0; i++) if (drm_modes[i].type & 8 && (!w || (drm_modes[i].hdisplay == w && drm_modes[i].vdisplay == h))) idx = i;
+    for (int i = 0; i < drm_nmodes && idx < 0; i++) if (drm_modes[i].hdisplay == w && drm_modes[i].vdisplay == h) idx = i;
+    if (idx < 0 && !w) idx = 0;
+    if (idx < 0) return -22;
+    struct drm_modeinfo *m = &drm_modes[idx];
+    struct { uint32_t h, w, bpp, flags, handle, pitch; uint64_t size; } cd = {m->vdisplay, m->hdisplay, 32, 0, 0, 0, 0};
+    if (S3(L_ioctl, drm_fd, DRM_CREATE_DUMB, &cd) < 0) return -12;
+    struct { uint32_t fb_id, w, h, pitch, bpp, depth, handle; } af = {0, m->hdisplay, m->vdisplay, cd.pitch, 32, 24, cd.handle};
+    if (S3(L_ioctl, drm_fd, DRM_ADDFB, &af) < 0) { S3(L_ioctl, drm_fd, DRM_DESTROY_DUMB, &cd.handle); return -5; }
+    struct { uint32_t handle, pad; uint64_t offset; } md = {cd.handle, 0, 0};
+    S3(L_ioctl, drm_fd, DRM_MAP_DUMB, &md);
+    long a = sys6(L_mmap, 0, (long)cd.size, 3, 1, drm_fd, (long)md.offset);
+    if (a < 0 && a > -4096) return -12;
+    memset((void *)a, 0, cd.size);
+    struct { uint64_t conns; uint32_t nconn, crtc, fb, x, y, gamma, valid; struct drm_modeinfo mode; } sc;
+    memset(&sc, 0, sizeof sc);
+    sc.conns = (uint64_t)&drm_conn; sc.nconn = 1; sc.crtc = drm_crtc; sc.fb = af.fb_id; sc.valid = 1; sc.mode = *m;
+    if (S3(L_ioctl, drm_fd, DRM_SETCRTC, &sc) < 0) {
+        S2(L_munmap, a, cd.size);
+        S3(L_ioctl, drm_fd, DRM_RMFB, &af.fb_id);
+        S3(L_ioctl, drm_fd, DRM_DESTROY_DUMB, &cd.handle);
+        return -5;
+    }
+    /* eski tamponu birak */
+    if (drm_map) S2(L_munmap, drm_map, drm_size);
+    if (drm_fb) S3(L_ioctl, drm_fd, DRM_RMFB, &drm_fb);
+    if (drm_handle) S3(L_ioctl, drm_fd, DRM_DESTROY_DUMB, &drm_handle);
+    drm_map = (void *)a; drm_size = cd.size; drm_fb = af.fb_id; drm_handle = cd.handle; drm_cur = idx;
+    fbi.width = m->hdisplay; fbi.height = m->vdisplay; fbi.pitch = (int)cd.pitch; fbi.bpp = 32;
+    return 0;
+}
+
+static void console_graphics(bool on) {
+    int tty = (int)S3(L_open, "/dev/tty0", O_RDWR | L_O_CLOEXEC, 0);
+    if (tty >= 0) { S3(L_ioctl, tty, 0x4B3A /* KDSETMODE */, on ? 1 : 0); close(tty); }
+}
 
 int fb_info(struct lum_fbinfo *i) {
+    if (drm_probe()) {
+        int w = fbi.width, h = fbi.height, p = fbi.pitch;
+        drm_fill_info();
+        if (drm_cur >= 0) { fbi.width = w; fbi.height = h; fbi.pitch = p; fbi.bpp = 32; }
+        else {                                          /* henuz kurulmadi: tercih edilen mod */
+            fbi.width = fbi.modes[0].w; fbi.height = fbi.modes[0].h; fbi.bpp = 32; fbi.pitch = fbi.width * 4;
+        }
+        *i = fbi;
+        return 0;
+    }
     if (fb_fd < 0) fb_fd = (int)S3(L_open, "/dev/fb0", O_RDWR | L_O_CLOEXEC, 0);
     if (fb_fd < 0) return fb_fd;
     uint32_t v[40];                                     /* fb_var_screeninfo */
@@ -843,19 +1048,78 @@ int fb_info(struct lum_fbinfo *i) {
 void *fb_map(void) {
     struct lum_fbinfo t;
     if (fb_info(&t) < 0) return 0;
-    /* metin konsolunu grafik kipine al: imlec ve cekirdek yazilari ekrani bozmasin */
-    int tty = (int)S3(L_open, "/dev/tty0", O_RDWR | L_O_CLOEXEC, 0);
-    if (tty >= 0) { S3(L_ioctl, tty, 0x4B3A /* KDSETMODE */, 1 /* KD_GRAPHICS */); close(tty); }
+    console_graphics(true);
+    if (drm_fd >= 0) {
+        if (!drm_map && drm_set(0, 0) < 0) return 0;
+        return drm_map;
+    }
     long a = sys6(L_mmap, 0, (long)fbi.pitch * fbi.height, 3, 1, fb_fd, 0);
     return a < 0 && a > -4096 ? 0 : (void *)a;
 }
-int fb_setmode(int w, int h) { return w == fbi.width && h == fbi.height ? 0 : -22; }
-int fb_release(void) {
-    int tty = (int)S3(L_open, "/dev/tty0", O_RDWR | L_O_CLOEXEC, 0);
-    if (tty >= 0) { S3(L_ioctl, tty, 0x4B3A, 0 /* KD_TEXT */); close(tty); }
-    return 0;
+
+int fb_setmode(int w, int h) {
+    if (drm_fd >= 0) return drm_set(w, h);
+    return w == fbi.width && h == fbi.height ? 0 : -22;
 }
-const void *fb_map_ro(long old_pages) { (void)old_pages; return 0; }
+
+/* cizilen alani ekran kartina bildir (DRM "dirty"): bazi suruculer ancak boyle gunceller */
+static uint8_t *mirror;                 /* VNC/ekran goruntusu kopyasi (/dev/shm/lum-ekran) */
+static uint64_t mirror_size, mirror_check;
+static void mirror_update(int x, int y, int w, int h) {
+    uint64_t now = uptime_ms();
+    if (!mirror && now - mirror_check > 1000) {         /* paylasim istendi mi? */
+        mirror_check = now;
+        int fd = open("/dev/shm/lum-ekran", O_RDWR);
+        if (fd >= 0) {
+            mirror_size = (uint64_t)fbi.pitch * fbi.height;
+            S2(L_ftruncate, fd, mirror_size);
+            long a = sys6(L_mmap, 0, (long)mirror_size, 3, 1, fd, 0);
+            close(fd);
+            if (!(a < 0 && a > -4096)) { mirror = (uint8_t *)a; x = 0; y = 0; w = fbi.width; h = fbi.height; }
+        }
+    }
+    if (!mirror) return;
+    struct lstat_ l;
+    if (now - mirror_check > 1000) {                    /* paylasim bitti mi? */
+        mirror_check = now;
+        if (S2(L_stat, "/dev/shm/lum-ekran", &l) < 0) { S2(L_munmap, mirror, mirror_size); mirror = 0; return; }
+    }
+    const uint8_t *src = drm_map ? (const uint8_t *)drm_map : 0;
+    if (!src) return;
+    for (int r = y; r < y + h && r < fbi.height; r++)
+        memcpy(mirror + (size_t)r * fbi.pitch + (size_t)x * 4, src + (size_t)r * fbi.pitch + (size_t)x * 4, (size_t)w * 4);
+}
+
+void fb_damage(int x, int y, int w, int h) {
+    mirror_update(x, y, w, h);
+    if (drm_fd < 0 || !drm_fb) return;
+    struct { uint16_t x1, y1, x2, y2; } clip = {(uint16_t)x, (uint16_t)y, (uint16_t)(x + w), (uint16_t)(y + h)};
+    struct { uint32_t fb, flags, color, nclips; uint64_t clips; } d = {drm_fb, 0, 0, 1, (uint64_t)&clip};
+    S3(L_ioctl, drm_fd, DRM_DIRTYFB, &d);
+}
+
+int fb_release(void) { console_graphics(false); return 0; }
+
+/* ekran goruntusu / VNC (root): gosterilen tamponu salt okunur esle */
+const void *fb_map_ro(long old_pages) {
+    (void)old_pages;
+    if (getuid() != 0) return 0;
+    struct lum_fbinfo t;
+    if (drm_probe()) {
+        /* DRM tamponu baska surece eslenemez: pencere sunucusu /dev/shm/lum-ekran'a kopyalar */
+        if (fb_info(&t) < 0) return 0;
+        uint64_t sz = (uint64_t)fbi.modes[0].w * 4 * 4096;      /* en buyuk mod icin yeterli */
+        int fd = (int)S3(L_open, "/dev/shm/lum-ekran", O_RDWR | O_CREAT | L_O_CLOEXEC, 0600);
+        if (fd < 0) return 0;
+        S2(L_ftruncate, fd, sz);
+        long a = sys6(L_mmap, 0, (long)sz, 1, 1, fd, 0);
+        close(fd);
+        return a < 0 && a > -4096 ? 0 : (const void *)a;
+    }
+    if (fb_info(&t) < 0) return 0;
+    long a = sys6(L_mmap, 0, (long)fbi.pitch * fbi.height, 1, 1, fb_fd, 0);
+    return a < 0 && a > -4096 ? 0 : (const void *)a;
+}
 
 /* 8x16 yedek bitmap yazi tipi (asil yazilar /etc/sistem.luf) */
 int get_font(void *buf4096) {
@@ -970,22 +1234,163 @@ int net_resolve(const char *n, uint32_t *ip) {
 }
 
 long net_call(long op, long a, long b, long c) { (void)op; (void)a; (void)b; (void)c; return -38; }
-int  net_info(struct lum_netinfo *n) {
+
+/* etkin ag arayuzu: kablolu once, sonra kablosuz; "lo" haric, bagli olan tercih edilir */
+static bool net_iface(char *name, size_t n) {
+    int fd = (int)S3(L_open, "/sys/class/net", L_O_DIRECTORY | L_O_CLOEXEC, 0);
+    if (fd < 0) return false;
+    static char db[4096];
+    char best[32] = "";
+    int best_score = -1;
+    long got;
+    while ((got = S3(L_getdents64, fd, db, sizeof db)) > 0)
+        for (long off = 0; off < got;) {
+            uint16_t rl = *(uint16_t *)(db + off + 16);
+            const char *nm = db + off + 19;
+            off += rl;
+            if (nm[0] == '.' || !strcmp(nm, "lo") || strlen(nm) >= sizeof best) continue;
+            char p[96], b[16];
+            snprintf(p, sizeof p, "/sys/class/net/%s/operstate", nm);
+            int score = read_file(p, b, sizeof b) > 0 && b[0] == 'u' ? 2 : 0;
+            snprintf(p, sizeof p, "/sys/class/net/%s/wireless", nm);
+            struct lstat_ l;
+            if (S2(L_stat, p, &l) != 0) score++;          /* kablolu */
+            if (score > best_score) { best_score = score; strlcpy(best, nm, sizeof best); }
+        }
+    close(fd);
+    if (!best[0]) return false;
+    strlcpy(name, best, n);
+    return true;
+}
+
+static uint32_t if_ioctl_addr(const char *ifn, unsigned long req) {
+    int s = (int)S3(L_socket, AF_INET_, SOCK_DGRAM_ | SOCK_CLOEXEC_, 0);
+    if (s < 0) return 0;
+    struct { char name[16]; struct lsockaddr_in a; uint8_t pad[8]; } ifr;
+    memset(&ifr, 0, sizeof ifr);
+    strlcpy(ifr.name, ifn, sizeof ifr.name);
+    long r = S3(L_ioctl, s, req, &ifr);
+    close(s);
+    return r < 0 ? 0 : be32(ifr.a.addr);
+}
+
+static uint64_t stat_num(const char *ifn, const char *f) {
+    char p[128], b[32];
+    snprintf(p, sizeof p, "/sys/class/net/%s/statistics/%s", ifn, f);
+    return read_file(p, b, sizeof b) > 0 ? (uint64_t)strtol(b, 0, 10) : 0;
+}
+
+int net_info(struct lum_netinfo *n) {
     memset(n, 0, sizeof *n);
-    char b[256];
-    n->present = read_file("/sys/class/net/eth0/address", b, sizeof b) > 0;
-    if (n->present) {
-        for (int i = 0; i < 6; i++) n->mac[i] = (uint8_t)strtol(b + i * 3, 0, 16);
-        n->link = read_file("/sys/class/net/eth0/operstate", b, sizeof b) > 0 && b[0] == 'u';
-        n->configured = n->link;
-        n->dns = dns_server();
-        strlcpy(n->driver, "linux", sizeof n->driver);
-    }
+    char ifn[32], b[256], p[128];
+    if (!net_iface(ifn, sizeof ifn)) return 0;
+    n->present = 1;
+    snprintf(p, sizeof p, "/sys/class/net/%s/address", ifn);
+    if (read_file(p, b, sizeof b) > 0) for (int i = 0; i < 6; i++) n->mac[i] = (uint8_t)strtol(b + i * 3, 0, 16);
+    snprintf(p, sizeof p, "/sys/class/net/%s/operstate", ifn);
+    n->link = read_file(p, b, sizeof b) > 0 && b[0] == 'u';
+    n->ip = if_ioctl_addr(ifn, 0x8915 /* SIOCGIFADDR */);
+    n->mask = if_ioctl_addr(ifn, 0x891B /* SIOCGIFNETMASK */);
+    n->configured = n->ip != 0;
+    /* varsayilan yol: /proc/net/route, Destination 00000000 olan satirin Gateway'i (ag sirasi) */
+    static char rt[2048];
+    if (read_file("/proc/net/route", rt, sizeof rt) > 0)
+        for (char *l = strchr(rt, '\n'); l && *++l;) {
+            char dev[32] = "";
+            int k = 0;
+            while (l[k] && l[k] != '\t' && k < 31) { dev[k] = l[k]; k++; }
+            dev[k] = 0;
+            char *f = l + k + 1;
+            if (!strncmp(f, "00000000", 8) && !strcmp(dev, ifn)) {
+                n->gw = be32((uint32_t)strtol(f + 9, 0, 16));
+                break;
+            }
+            l = strchr(l, '\n');
+            if (!l) break;
+        }
+    n->dns = dns_server();
+    n->rx_packets = stat_num(ifn, "rx_packets");
+    n->tx_packets = stat_num(ifn, "tx_packets");
+    n->rx_bytes = stat_num(ifn, "rx_bytes");
+    n->tx_bytes = stat_num(ifn, "tx_bytes");
+    /* surucu adi: /sys/class/net/<if>/device/driver -> .../<surucu> */
+    snprintf(p, sizeof p, "/sys/class/net/%s/device/driver", ifn);
+    long ln = S3(89 /* readlink */, p, b, sizeof b - 1);
+    if (ln > 0) { b[ln] = 0; char *sl = strrchr(b, '/'); snprintf(n->driver, sizeof n->driver, "%s (%s)", sl ? sl + 1 : b, ifn); }
+    else strlcpy(n->driver, ifn, sizeof n->driver);
     return 0;
 }
-int  net_dhcp(void)                         { return 0; }
-long net_ping(uint32_t ip, long timeout)    { (void)ip; (void)timeout; return -38; }
-long net_ntp(void)                          { return -38; }
+
+static int run_wait(const char *path, char *const argv[]) {
+    int pid = spawn(path, argv, 0);
+    return pid < 0 ? pid : wait(pid);
+}
+
+int net_dhcp(void) {
+    if (getuid() != 0) return (int)wm_ctl(WMCTL_ROOTOP, ROOTOP_DHCP);
+    char ifn[32];
+    if (!net_iface(ifn, sizeof ifn)) return -19;
+    char *ip_up[] = {"ip", "link", "set", ifn, "up", 0};
+    run_wait("/usr/bin/ip", ip_up);
+    char *argv[] = {"udhcpc", "-q", "-n", "-t", "4", "-i", ifn, "-s", "/etc/udhcpc.sh", 0};
+    return run_wait("/usr/bin/udhcpc", argv) == 0 ? 0 : -110;
+}
+
+static uint16_t csum(const uint8_t *d, int n) {
+    uint32_t s = 0;
+    for (int i = 0; i + 1 < n; i += 2) s += (uint32_t)(d[i] << 8 | d[i + 1]);
+    if (n & 1) s += (uint32_t)d[n - 1] << 8;
+    while (s >> 16) s = (s & 0xFFFF) + (s >> 16);
+    return (uint16_t)~s;
+}
+
+/* ICMP yanki (ping) - ayricaliksiz "ping soketi" (net.ipv4.ping_group_range) */
+long net_ping(uint32_t ip, long timeout) {
+    int fd = (int)S3(L_socket, AF_INET_, SOCK_DGRAM_ | SOCK_CLOEXEC_, 1 /* IPPROTO_ICMP */);
+    if (fd < 0) return fd;
+    uint8_t pkt[16] = {8, 0, 0, 0, 0x4C, 0x55, 0, 1, 'L', 'u', 'm', 'a', 'n', 'o', 'v', '!'};
+    uint16_t c = csum(pkt, sizeof pkt);
+    pkt[2] = (uint8_t)(c >> 8); pkt[3] = (uint8_t)c;
+    struct lsockaddr_in a = {AF_INET_, 0, be32(ip), {0}};
+    uint64_t t0 = uptime_ms();
+    if (sys6(L_sendto, fd, (long)pkt, sizeof pkt, 0, (long)&a, sizeof a) < 0) { close(fd); return -101; }
+    for (;;) {
+        long left = timeout - (long)(uptime_ms() - t0);
+        if (left <= 0) break;
+        struct lpollfd pf = {fd, 1, 0};
+        if (S3(L_poll, &pf, 1, left) <= 0) break;
+        uint8_t r[128];
+        long n = S3(L_read, fd, r, sizeof r);
+        if (n >= 8 && r[0] == 0) { close(fd); long ms = (long)(uptime_ms() - t0); return ms ? ms : 1; }
+    }
+    close(fd);
+    return -110;
+}
+
+/* SNTP: pool.ntp.org'dan saat; root ise sistem saati ayarlanir. Doner: unix zamani */
+long net_ntp(void) {
+    if (getuid() != 0) { long r = wm_ctl(WMCTL_ROOTOP, ROOTOP_NTP); return r; }
+    uint32_t ip;
+    if (net_resolve("pool.ntp.org", &ip) < 0) return -2;
+    int fd = (int)S3(L_socket, AF_INET_, SOCK_DGRAM_ | SOCK_CLOEXEC_, 0);
+    uint8_t q[48] = {0x1B};
+    struct lsockaddr_in a = {AF_INET_, be16(123), be32(ip), {0}};
+    for (int tries = 0; tries < 3; tries++) {
+        sys6(L_sendto, fd, (long)q, sizeof q, 0, (long)&a, sizeof a);
+        struct lpollfd pf = {fd, 1, 0};
+        if (S3(L_poll, &pf, 1, 2000) <= 0) continue;
+        uint8_t r[48];
+        if (S3(L_read, fd, r, sizeof r) < 48) continue;
+        uint32_t secs = (uint32_t)r[40] << 24 | (uint32_t)r[41] << 16 | (uint32_t)r[42] << 8 | r[43];
+        close(fd);
+        long unix = (long)secs - 2208988800L;
+        struct ltimespec t = {unix, 0};
+        S2(227 /* clock_settime */, 0, &t);
+        return unix;
+    }
+    close(fd);
+    return -110;
+}
 
 /* ------------------------------------------------------------ Unix soketleri (X11 sunucusu) */
 int usock_listen(const char *name) {
@@ -1006,14 +1411,205 @@ long usock_write(int fd, const void *buf, long len) { return sys6(L_sendto, fd, 
 void usock_wait(long ms) { sleep_ms(ms > 4 ? 4 : (uint64_t)ms); }
 
 /* ------------------------------------------------------------ henuz Linux karsiligi olmayanlar */
-long sound_call(long op, long a)            { (void)op; (void)a; return -38; }
-int  sound_play_pcm(const void *data, uint32_t bytes, uint32_t rate, int channels, int bits) {
-    (void)data; (void)bytes; (void)rate; (void)channels; (void)bits; return -38;
-}
-void sound_stop(void)                       {}
-long sound_status_ms(void)                  { return 0; }
-int  radio_list(struct lum_radio *r, int max) { (void)r; (void)max; return 0; }
 int  radio_scan(void)                       { return -38; }
-int  devlist(struct lum_devinfo *d, int max) { (void)d; (void)max; return 0; }
-int  blk_list(struct lum_blkinfo *b, int max) { (void)b; (void)max; return -38; }
-int  blk_io(int write, struct lum_blkio *io) { (void)write; (void)io; return -38; }
+
+/* ------------------------------------------------------------ donanim listesi (/sys) */
+static const char *pci_vendor(uint32_t v) {
+    switch (v) {
+    case 0x8086: return "Intel";       case 0x1022: return "AMD";        case 0x1002: return "AMD/ATI";
+    case 0x10DE: return "NVIDIA";      case 0x10EC: return "Realtek";    case 0x14E4: return "Broadcom";
+    case 0x168C: return "Qualcomm Atheros"; case 0x17CB: return "Qualcomm"; case 0x14C3: return "MediaTek";
+    case 0x1B4B: return "Marvell";     case 0x144D: return "Samsung";    case 0x15B7: return "SanDisk/WD";
+    case 0x1987: return "Phison";      case 0x1C5C: return "SK hynix";   case 0x80EE: return "VirtualBox";
+    case 0x15AD: return "VMware";      case 0x1AF4: return "Virtio";     case 0x1B36: return "QEMU";
+    case 0x1234: return "QEMU";        case 0x1106: return "VIA";        case 0x1912: return "Renesas";
+    default: return 0;
+    }
+}
+static const char *pci_kind(uint32_t cls) {
+    switch (cls >> 16) {
+    case 0x01: return (cls >> 8 & 0xFF) == 0x08 ? "NVMe denetleyici" : (cls >> 8 & 0xFF) == 0x06 ? "SATA denetleyici" : "Depolama denetleyici";
+    case 0x02: return (cls >> 8 & 0xFF) == 0x80 ? "Kablosuz ag" : "Ethernet";
+    case 0x03: return "Ekran karti";
+    case 0x04: return (cls >> 8 & 0xFF) == 0x03 ? "Ses (HD Audio)" : "Cokluortam";
+    case 0x06: return "Kopru";
+    case 0x0C: return (cls >> 8 & 0xFF) == 0x03 ? "USB denetleyici" : "Seri veriyolu";
+    case 0x0D: return "Kablosuz";
+    default: return "Aygit";
+    }
+}
+static void link_base(const char *path, char *out, size_t n) {
+    char b[256];
+    long ln = S3(89 /* readlink */, path, b, sizeof b - 1);
+    if (ln <= 0) { strlcpy(out, "-", n); return; }
+    b[ln] = 0;
+    char *sl = strrchr(b, '/');
+    strlcpy(out, sl ? sl + 1 : b, n);
+}
+
+int devlist(struct lum_devinfo *d, int max) {
+    int n = 0;
+    static char db[8192];
+    char p[160], b[64];
+    int fd = (int)S3(L_open, "/sys/bus/pci/devices", L_O_DIRECTORY | L_O_CLOEXEC, 0);
+    long got;
+    while (fd >= 0 && n < max && (got = S3(L_getdents64, fd, db, sizeof db)) > 0)
+        for (long off = 0; off < got && n < max;) {
+            uint16_t rl = *(uint16_t *)(db + off + 16);
+            const char *nm = db + off + 19;
+            off += rl;
+            if (nm[0] == '.') continue;
+            uint32_t ven = 0, dev = 0, cls = 0;
+            snprintf(p, sizeof p, "/sys/bus/pci/devices/%s/vendor", nm); if (read_file(p, b, sizeof b) > 0) ven = (uint32_t)strtol(b, 0, 16);
+            snprintf(p, sizeof p, "/sys/bus/pci/devices/%s/device", nm); if (read_file(p, b, sizeof b) > 0) dev = (uint32_t)strtol(b, 0, 16);
+            snprintf(p, sizeof p, "/sys/bus/pci/devices/%s/class", nm); if (read_file(p, b, sizeof b) > 0) cls = (uint32_t)strtol(b, 0, 16);
+            if ((cls >> 16) == 0x06) continue;                      /* kopruleri gosterme */
+            struct lum_devinfo *e = &d[n++];
+            memset(e, 0, sizeof *e);
+            strlcpy(e->bus, "PCI", sizeof e->bus);
+            strlcpy(e->kind, pci_kind(cls), sizeof e->kind);
+            const char *vn = pci_vendor(ven);
+            if (vn) snprintf(e->name, sizeof e->name, "%s %04x", vn, dev);
+            else snprintf(e->name, sizeof e->name, "%04x:%04x", ven, dev);
+            snprintf(p, sizeof p, "/sys/bus/pci/devices/%s/driver", nm);
+            link_base(p, e->driver, sizeof e->driver);
+        }
+    if (fd >= 0) close(fd);
+    fd = (int)S3(L_open, "/sys/bus/usb/devices", L_O_DIRECTORY | L_O_CLOEXEC, 0);
+    while (fd >= 0 && n < max && (got = S3(L_getdents64, fd, db, sizeof db)) > 0)
+        for (long off = 0; off < got && n < max;) {
+            uint16_t rl = *(uint16_t *)(db + off + 16);
+            const char *nm = db + off + 19;
+            off += rl;
+            if (nm[0] == '.' || strchr(nm, ':') || !strncmp(nm, "usb", 3)) continue;   /* arayuzler, kok hub */
+            snprintf(p, sizeof p, "/sys/bus/usb/devices/%s/product", nm);
+            char prod[48];
+            if (read_file(p, prod, sizeof prod) <= 0) continue;
+            char *nl = strchr(prod, '\n'); if (nl) *nl = 0;
+            struct lum_devinfo *e = &d[n++];
+            memset(e, 0, sizeof *e);
+            strlcpy(e->bus, "USB", sizeof e->bus);
+            snprintf(p, sizeof p, "/sys/bus/usb/devices/%s:1.0/bInterfaceClass", nm);
+            int ic = read_file(p, b, sizeof b) > 0 ? (int)strtol(b, 0, 16) : 0;
+            strlcpy(e->kind, ic == 3 ? "Klavye/fare (HID)" : ic == 8 ? "Depolama" : ic == 0xE0 ? "Bluetooth" :
+                             ic == 1 ? "Ses" : ic == 0x0E ? "Kamera" : ic == 9 ? "USB hub" : "USB aygiti", sizeof e->kind);
+            strlcpy(e->name, prod, sizeof e->name);
+            snprintf(p, sizeof p, "/sys/bus/usb/devices/%s:1.0/driver", nm);
+            link_base(p, e->driver, sizeof e->driver);
+        }
+    if (fd >= 0) close(fd);
+    return n;
+}
+
+/* ------------------------------------------------------------ diskler (/sys/block) */
+static char blk_names[32][16];
+static int blk_count_;
+
+static bool root_on(const char *dev) {
+    static char mi[4096];
+    if (read_file("/proc/self/mountinfo", mi, sizeof mi) <= 0) return false;
+    for (char *l = mi; l && *l;) {
+        char *nl = strchr(l, '\n');
+        if (nl) *nl = 0;
+        /* "... / / ... - ext4 /dev/sda2 rw" : 5. alan baglama noktasi */
+        char *f = l; int k = 0;
+        while (f && k < 4) { f = strchr(f, ' '); if (f) f++; k++; }
+        if (f && f[0] == '/' && f[1] == ' ') {
+            char *dash = strstr(l, " - ");
+            if (dash) {
+                char *src = strchr(dash + 3, ' ');
+                if (src && !strncmp(src + 1, "/dev/", 5) && !strncmp(src + 6, dev, strlen(dev))) return true;
+            }
+        }
+        l = nl ? nl + 1 : 0;
+    }
+    return false;
+}
+
+int blk_list(struct lum_blkinfo *b, int max) {
+    int n = 0;
+    static char db[4096];
+    char p[160], t[64];
+    blk_count_ = 0;
+    int fd = (int)S3(L_open, "/sys/block", L_O_DIRECTORY | L_O_CLOEXEC, 0);
+    long got;
+    while (fd >= 0 && n < max && (got = S3(L_getdents64, fd, db, sizeof db)) > 0)
+        for (long off = 0; off < got && n < max;) {
+            uint16_t rl = *(uint16_t *)(db + off + 16);
+            const char *nm = db + off + 19;
+            off += rl;
+            if (nm[0] == '.' || !strncmp(nm, "loop", 4) || !strncmp(nm, "ram", 3) || !strncmp(nm, "zram", 4) ||
+                !strncmp(nm, "sr", 2) || !strncmp(nm, "fd", 2)) continue;
+            /* disk ve bolumleri */
+            for (int part = 0; part < 16 && n < max; part++) {
+                char pn[16];
+                if (part == 0) strlcpy(pn, nm, sizeof pn);
+                else snprintf(pn, sizeof pn, "%s%s%d", nm, (nm[strlen(nm) - 1] >= '0' && nm[strlen(nm) - 1] <= '9') ? "p" : "", part);
+                if (part == 0) snprintf(p, sizeof p, "/sys/block/%s/size", nm);
+                else snprintf(p, sizeof p, "/sys/block/%s/%s/size", nm, pn);
+                if (read_file(p, t, sizeof t) <= 0) { if (part) continue; else break; }
+                struct lum_blkinfo *e = &b[n];
+                memset(e, 0, sizeof *e);
+                strlcpy(e->name, pn, sizeof e->name);
+                e->sectors = (uint64_t)strtol(t, 0, 10);
+                e->is_part = part != 0;
+                e->kind = part ? 4 : !strncmp(nm, "nvme", 4) ? 6 : !strncmp(nm, "vd", 2) ? 7 : 2;
+                snprintf(p, sizeof p, "/sys/block/%s/device/model", nm);
+                if (read_file(p, e->model, sizeof e->model) > 0) {
+                    char *z = e->model + strlen(e->model);
+                    while (z > e->model && (z[-1] == '\n' || z[-1] == ' ')) *--z = 0;
+                }
+                snprintf(p, sizeof p, "/sys/block/%s/removable", nm);
+                if (read_file(p, t, sizeof t) > 0 && t[0] == '1' && !part) e->kind = 5;
+                e->is_root = root_on(nm);
+                if (blk_count_ < 32) strlcpy(blk_names[blk_count_++], pn, 16);
+                n++;
+            }
+        }
+    if (fd >= 0) close(fd);
+    return n;
+}
+
+/* ham disk okuma/yazma (kurulum): root, calisan sistemin diskine yazma yok */
+int blk_io(int write, struct lum_blkio *io) {
+    if (getuid() != 0) return -1;
+    if (blk_count_ == 0) { struct lum_blkinfo t[32]; blk_list(t, 32); }
+    if (io->dev < 0 || io->dev >= blk_count_ || io->n == 0 || io->n > 2048) return -22;
+    if (write && root_on(blk_names[io->dev])) return -1;
+    char p[40];
+    snprintf(p, sizeof p, "/dev/%s", blk_names[io->dev]);
+    int fd = (int)S3(L_open, p, (write ? O_RDWR : O_RDONLY) | L_O_CLOEXEC, 0);
+    if (fd < 0) return fd;
+    long r = sys6(write ? 18 /* pwrite64 */ : 17 /* pread64 */, fd, (long)io->buf, (long)io->n * 512, (long)io->lba * 512, 0, 0);
+    if (write) S1(74 /* fsync */, fd);
+    close(fd);
+    return r == (long)io->n * 512 ? 0 : -5;
+}
+
+/* ------------------------------------------------------------ kablosuz */
+int radio_list(struct lum_radio *r, int max) {
+    int n = 0;
+    static char db[4096];
+    int fd = (int)S3(L_open, "/sys/class/net", L_O_DIRECTORY | L_O_CLOEXEC, 0);
+    long got;
+    while (fd >= 0 && n < max && (got = S3(L_getdents64, fd, db, sizeof db)) > 0)
+        for (long off = 0; off < got && n < max;) {
+            uint16_t rl = *(uint16_t *)(db + off + 16);
+            const char *nm = db + off + 19;
+            off += rl;
+            char p[96];
+            struct lstat_ l;
+            snprintf(p, sizeof p, "/sys/class/net/%s/wireless", nm);
+            if (nm[0] == '.' || S2(L_stat, p, &l) != 0) continue;
+            memset(&r[n], 0, sizeof r[n]);
+            r[n].type = RADIO_WIFI;
+            snprintf(p, sizeof p, "/sys/class/net/%s/device/driver", nm);
+            char drv[32];
+            link_base(p, drv, sizeof drv);
+            snprintf(r[n].name, sizeof r[n].name, "Wi-Fi %s", nm);
+            snprintf(r[n].info, sizeof r[n].info, "surucu: %s", drv);
+            n++;
+        }
+    if (fd >= 0) close(fd);
+    return n;
+}

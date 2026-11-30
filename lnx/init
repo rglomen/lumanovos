@@ -11,6 +11,7 @@ mount -t tmpfs -o mode=1777 tmp /tmp
 mount -t tmpfs run /run
 echo "1 4 1 7" > /proc/sys/kernel/printk
 echo 512 > /proc/sys/net/unix/max_dgram_qlen          # mesaj kapilari (pencere sunucusu) kuyrugu
+echo "0 2147483647" > /proc/sys/net/ipv4/ping_group_range   # ayricaliksiz ping (Ayarlar > Ag testi)
 
 echo
 echo "  LumanovOS - Linux $(uname -r) tabani"
@@ -23,9 +24,11 @@ yukle() {
 }
 yukle; yukle
 mdev -s
+izin() { chmod 666 /dev/snd/* /dev/dri/card* /dev/dri/renderD* 2>/dev/null; }   # ses + ekran: kullanicilara acik
+izin
 mdev -d 2>/dev/null
 # USB gibi gec beliren aygitlar (denetleyici surucusu yuklendikten sonra numaralanir)
-( for i in 1 2 3 4 5 6 8 10 15 20; do sleep 1; yukle; done ) &
+( for i in 1 2 3 4 5 6 8 10 15 20; do sleep 1; yukle; izin; done ) &
 echo "  surucu: $(wc -l < /proc/modules) modul, ekran: $(cat /sys/class/graphics/fb0/virtual_size 2>/dev/null)"
 
 hostname -F /etc/hostname 2>/dev/null

@@ -753,37 +753,47 @@ static int page_display(int y) {
     snprintf(b, sizeof b, "%d × %d  •  %d-bit  (%s)", gi.width, gi.height, gi.bpp, gi.driver);
     gfx_text_bold(c, CX + 82, y + 13, b, UI_TEXT);
     gfx_text(c, CX + 82, y + 34,
-             (has_fb && fbi.can_switch) ? "Canlı çözünürlük geçişi aktif — tıkladığın anda uygulanır."
-                                        : "VESA BIOS modu — seçilen çözünürlük açılış sektörüne kaydedilir.",
+             (has_fb && fbi.can_switch) ? "Canlı çözünürlük geçişi — tıkladığın anda uygulanır ve kaydedilir."
+                                        : "Sabit ekran modu (VESA/EFI) — seçim bir sonraki açılışta uygulanır.",
              (has_fb && fbi.can_switch) ? UI_GREEN : UI_DIM);
     y += 78;
 
     section(&y, "Ekran Çözünürlüğü Seç");
-    static const struct { int w, h; const char *tag; } presets[] = {
-        {1024, 768,  "4:3 XGA"},
-        {1280, 720,  "16:9 HD"},
-        {1280, 800,  "16:10 WXGA"},
-        {1366, 768,  "16:9 Laptop"},
-        {1440, 900,  "16:10 Geniş"},
-        {1600, 900,  "16:9 HD+"},
-        {1920, 1080, "16:9 Full HD"},
-        {1920, 1200, "16:10 WUXGA"},
+    /* ekranin destekledigi modlar (Linux DRM: monitorun EDID listesi); yoksa yaygin boyutlar */
+    static const struct { int w, h; } presets[] = {
+        {1024, 768}, {1280, 720}, {1280, 800}, {1366, 768}, {1440, 900}, {1600, 900}, {1920, 1080}, {1920, 1200},
     };
+    int nres = 0;
+    struct { int w, h; } list[24];
+    if (has_fb && fbi.nmodes > 1)
+        for (int i = 0; i < fbi.nmodes && nres < 16; i++) { list[nres].w = fbi.modes[i].w; list[nres].h = fbi.modes[i].h; nres++; }
+    else
+        for (int i = 0; i < 8; i++) { list[nres].w = presets[i].w; list[nres].h = presets[i].h; nres++; }
     int cols = CW >= 520 ? 4 : 3;
     int bw = (CW - (cols - 1) * 10) / cols, bh = 54;
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < nres; i++) {
         int col = i % cols, row = i / cols;
         rect_t r = rect_make(CX + col * (bw + 10), y + row * (bh + 10), bw, bh);
-        bool cur = (gi.width == presets[i].w && gi.height == presets[i].h);
+        bool cur = (gi.width == list[i].w && gi.height == list[i].h);
         gfx_round(c, r.x - 1, r.y - 1, r.w + 2, r.h + 2, 9, cur ? UI_ACCENT : UI_LINE);
         gfx_round(c, r.x, r.y, r.w, r.h, 8, cur ? UI_SELECT : UI_PANEL);
-        char res[24];
-        snprintf(res, sizeof res, "%d × %d", presets[i].w, presets[i].h);
+        char res[24], tag[32];
+        snprintf(res, sizeof res, "%d × %d", list[i].w, list[i].h);
+        /* en-boy orani etiketi */
+        /* en yakin bilinen en-boy orani (1366x768 gibi yuvarlak olmayanlar icin) */
+        static const struct { int a, b; } ar[] = {{16, 9}, {16, 10}, {4, 3}, {5, 4}, {21, 9}, {3, 2}, {5, 3}, {32, 9}};
+        int best = 0, bestd = 1 << 30;
+        for (int k = 0; k < 8; k++) {
+            int dd = list[i].w * ar[k].b * 1000 / (list[i].h * ar[k].a) - 1000;
+            if (dd < 0) dd = -dd;
+            if (dd < bestd) { bestd = dd; best = k; }
+        }
+        snprintf(tag, sizeof tag, "%s%d:%d", (has_fb && fbi.nmodes > 1 && i == 0) ? "Önerilen • " : "", ar[best].a, ar[best].b);
         gfx_text_bold(c, r.x + (r.w - gfx_text_width(res)) / 2, r.y + 10, res, cur ? UI_ACCENT : UI_TEXT);
-        gfx_text(c, r.x + (r.w - gfx_text_width(presets[i].tag)) / 2, r.y + 30, presets[i].tag, UI_DIM);
-        reg(r, K_RES, 0, presets[i].w, presets[i].h);
+        gfx_text(c, r.x + (r.w - gfx_text_width(tag)) / 2, r.y + 30, tag, UI_DIM);
+        reg(r, K_RES, 0, list[i].w, list[i].h);
     }
-    int rrows = (8 + cols - 1) / cols;
+    int rrows = (nres + cols - 1) / cols;
     y += rrows * (bh + 10) + 14;
 
     section(&y, "Gece Işığı ve Hareket");
@@ -1161,7 +1171,23 @@ static int page_general(int y) {
     gfx_icon(c, CX + 16, y + 12, 56, ICON_ABOUT);
     gfx_text_scaled(c, CX + 88, y + 12, "LumanovOS " LUM_VERSION, UI_TEXT, 2);
     char sub[96];
-    snprintf(sub, sizeof sub, "%s  •  x86_64 Çekirdek + Kullanıcı Modu Masaüstü", cget("bilgisayar", "LumanovPC"));
+    {   /* Linux tabaninda cekirdek surumu (/proc/version), yoksa kendi cekirdegimiz */
+        char kv2[96] = "";
+        int vf = open("/proc/version", O_RDONLY);
+        if (vf >= 0) {
+            char vb[160];
+            long vn = read(vf, vb, sizeof vb - 1);
+            close(vf);
+            if (vn > 14 && !strncmp(vb, "Linux version ", 14)) {
+                vb[vn] = 0;
+                char *e2 = strchr(vb + 14, ' ');
+                if (e2) *e2 = 0;
+                snprintf(kv2, sizeof kv2, "Linux %s çekirdeği", vb + 14);
+            }
+        }
+        snprintf(sub, sizeof sub, "%s  •  %s", cget("bilgisayar", "LumanovPC"),
+                 kv2[0] ? kv2 : "x86_64 Çekirdek + Kullanıcı Modu Masaüstü");
+    }
     gfx_text(c, CX + 90, y + 48, sub, UI_DIM);
     y += 96;
 
@@ -1171,7 +1197,12 @@ static int page_general(int y) {
     snprintf(b, sizeof b, "%s (~%u MHz, %u/%u çekirdek SMP aktif)", si.cpu_brand, si.cpu_mhz,
              si.cpu_online ? si.cpu_online : 1, si.cpu_cores ? si.cpu_cores : 1);
     row_value(y, "İşlemci", b);
-    snprintf(b, sizeof b, "64-bit, SMP, SSE2, NX, CoW LumFS%s%s", si.lapic_ok ? ", APIC" : "", si.rdrand_ok ? ", RDRAND" : "");
+    {
+        struct lum_fsinfo fi2;
+        bool lnx = fsinfo(&fi2) == 0 && !strcmp(fi2.label, "LumanovOS");
+        snprintf(b, sizeof b, "64-bit, SMP, SSE2, NX, %s%s%s", lnx ? "Linux sürücüleri" : "CoW LumFS",
+                 si.lapic_ok ? ", APIC" : "", si.rdrand_ok ? ", RDRAND" : "");
+    }
     row_value(y + ROW, "Mimari Özellikleri", b);
     format_size(si.mem_total, a, sizeof a);
     format_size(si.mem_free, f, sizeof f);

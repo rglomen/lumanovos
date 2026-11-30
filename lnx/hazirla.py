@@ -320,7 +320,7 @@ def main():
     c.tree(os.path.join(stage, "usr/lib/modules"), "usr/lib/modules")
     c.file("init", open(os.path.join(ROOT, "lnx", "init"), "rb").read(), 0o755)
     c.file("etc/udhcpc.sh", open(os.path.join(ROOT, "lnx", "udhcpc.sh"), "rb").read(), 0o755)
-    c.file("etc/mdev.conf", b'$MODALIAS=.* 0:0 660 @modprobe -q -b "$MODALIAS"\n')
+    c.file("etc/mdev.conf", b'$MODALIAS=.* 0:0 660 @modprobe -q -b "$MODALIAS"\nsnd/.* 0:0 666\ndri/.* 0:0 666\n')
     c.file("etc/profile", b'export PATH=/bin:/usr/bin:/sbin\nPS1="lumanov:\\w# "\n')
     c.file("etc/hostname", b"lumanov\n")
     # bizim sistemimiz: /etc, /home, yazi tipleri (rootfs/), programlar (ek dizin)

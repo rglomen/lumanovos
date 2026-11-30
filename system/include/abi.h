@@ -283,8 +283,10 @@ enum { WMCTL_WALLPAPER_GET = 1, WMCTL_WALLPAPER_SET, WMCTL_POWEROFF, WMCTL_LOCK,
        WMCTL_SET_RES,         /* arg: w << 16 | h (yonetici) -> 0 hemen, 1 yeniden baslatinca */
        WMCTL_SESSION,         /* -> str: oturumdaki kullanici adi */
        WMCTL_HAS_PASSWORD,    /* str: ad -> 1 parolali, 0 parolasiz */
-       WMCTL_SHARING };       /* ekran paylasimi (VNC). arg -1: sorgu; 0: kapat; 1: ac (str = parola, bos = eskisi)
+       WMCTL_SHARING,         /* ekran paylasimi (VNC). arg -1: sorgu; 0: kapat; 1: ac (str = parola, bos = eskisi)
                                * (yonetici) -> sonuc bit0 acik, bit1 parola var, bit2 calisiyor; str "ip:port" */
+       WMCTL_ROOTOP };        /* yonetici islemi pencere sunucusunda (root): arg ROOTOP_* */
+enum { ROOTOP_DHCP = 1, ROOTOP_NTP };
 #define SHARE_ON      1
 #define SHARE_HAS_PW  2
 #define SHARE_RUNNING 4

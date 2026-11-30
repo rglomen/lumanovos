@@ -1758,6 +1758,7 @@ static void present(int x, int y, int w, int h) {
         if (fbi.bpp == 32) memcpy(d, src, (size_t)w * 4);
         else for (int i = 0; i < w; i++) { uint32_t p = src[i]; d[0] = (uint8_t)p; d[1] = (uint8_t)(p >> 8); d[2] = (uint8_t)(p >> 16); d += 3; }
     }
+    fb_damage(x, y, w, h);
 }
 
 static void compose(void) {
@@ -2709,11 +2710,17 @@ static void handle_ctl(struct lum_msg *m) {
         dirty_all();
         break;
     }
+    case WMCTL_ROOTOP:                          /* kullanici uygulamalari adina root islemi */
+        if (!admin) { r.result = -E_PERM; break; }
+        r.result = q->arg == ROOTOP_DHCP ? net_dhcp() : q->arg == ROOTOP_NTP ? net_ntp() : -E_INVAL;
+        break;
     case WMCTL_SET_RES: {
         if (!admin) { r.result = -E_PERM; break; }
         int w = (int)(q->arg >> 16), h = (int)(q->arg & 0xFFFF);
         int rr = fb_setmode(w, h);
         if (rr == 0) {                          /* aninda: ekrani yeniden kur */
+            int efd = open("/etc/ekran.conf", O_WRONLY | O_CREAT | O_TRUNC);   /* sonraki acilis icin */
+            if (efd >= 0) { dprintf(efd, "%dx%d\n", w, h); close(efd); }
             r.result = setup_display() ? 0 : -E_IO;
             for (int i = 0; i < MAX_WIN; i++) if (wins[i].used) {       /* pencereler ekranda kalsin */
                 struct window *wn = &wins[i];
@@ -2732,7 +2739,8 @@ static void handle_ctl(struct lum_msg *m) {
 
 static void handle_msg(struct lum_msg *m) {
     uint32_t op = *(uint32_t *)m->data;
-    if (m->sender == 0) {                       /* kernel mesajlari */
+    /* kernel mesajlari; Linux tabaninda uzak masaustu (VNC, root) girdisi de buradan gelir */
+    if (m->sender == 0 || (m->uid == 0 && op == KMSG_INPUT && m->sender != getpid())) {
         if (op == KMSG_INPUT) {
             struct lum_input *e = (struct lum_input *)m->data;
             if (e->type == IN_KEY) wm_key_event(e->key, e->ch, e->mods);
@@ -2903,6 +2911,21 @@ int main(void) {
     load_settings();
     sleep_ms(400);                              /* acilis kayitlari bir an gorunsun */
     if (!setup_display()) { printf("windowserver: ekran eslenemedi\n"); return 2; }
+    {   /* kayitli cozunurluk (Ayarlar > Ekran) */
+        char eb[32];
+        int efd = open("/etc/ekran.conf", O_RDONLY);
+        if (efd >= 0) {
+            long n = read(efd, eb, sizeof eb - 1);
+            close(efd);
+            if (n > 0) {
+                eb[n] = 0;
+                int ew = atoi(eb), eh = 0;
+                char *xp = strchr(eb, 'x');
+                if (xp) eh = atoi(xp + 1);
+                if (ew >= 640 && eh >= 480 && (ew != W || eh != H) && fb_setmode(ew, eh) == 0) setup_display();
+            }
+        }
+    }
 
     /* acilis ekrani: logo bir kez, sonra yalnizca ilerleme cubugu (akici 50 FPS) */
     state = ST_SPLASH;

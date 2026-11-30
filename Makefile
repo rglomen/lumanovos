@@ -242,7 +242,7 @@ dist: iso
 
 # ---- Linux tabani: Debian cekirdegi + busybox + bizim kullanici alanimiz (lnx/)
 #      libc ayni, yalnizca sistem cagrisi katmani Linux'a gore (system/libc/linux/)
-LNX_SRC      := $(filter-out system/libc/syscall.c,$(LIBC_SRC)) system/libc/linux/syscall_linux.c
+LNX_SRC      := $(filter-out system/libc/syscall.c,$(LIBC_SRC)) $(wildcard system/libc/linux/*.c)
 LNX_LIBC_OBJ := $(BUILD)/lnxobj/crt0_linux.o $(patsubst %.c,$(BUILD)/lnxobj/%.o,$(LNX_SRC))
 LNX_BINS     := $(addprefix $(BUILD)/lnx/ek/bin/,$(basename $(notdir $(PROGS))))
 
