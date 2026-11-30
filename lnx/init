@@ -16,6 +16,40 @@ echo "0 2147483647" > /proc/sys/net/ipv4/ping_group_range   # ayricaliksiz ping 
 echo
 echo "  LumanovOS - Linux $(uname -r) tabani"
 
+# ---- acilis ortami (CD / USB / disk): /sistem dizinini tasiyan birim
+#      icinde Firefox ve Linux kutuphaneleri (usr/) ve donanim yazilimi (usr/lib/firmware) var
+ORTAM=$(sed -n 's/.*lumanov.ortam=\([a-z]*\).*/\1/p' /proc/cmdline)
+mkdir -p /media/sistem /veri
+ortam_bul() {
+    modprobe -q -a sr_mod isofs vfat nls_cp437 nls_iso8859_1 nls_utf8 ext4 overlay sd_mod usb_storage uas \
+        ahci ata_piix nvme virtio_blk virtio_scsi xhci_pci ehci_pci ohci_pci uhci_hcd sdhci_pci mmc_block 2>/dev/null
+    i=0
+    while [ $i -lt 20 ]; do
+        for d in /dev/sr[0-9] /dev/sd[a-z] /dev/sd[a-z][0-9] /dev/nvme[0-9]n[0-9]p[0-9] /dev/vd[a-z][0-9] /dev/mmcblk[0-9]p[0-9]; do
+            [ -b "$d" ] || continue
+            mount -o ro "$d" /media/sistem 2>/dev/null || continue
+            [ -f /media/sistem/sistem/LUMANOVOS ] && { echo "  ortam : $d"; return 0; }
+            umount /media/sistem
+        done
+        i=$((i + 1)); sleep 0.5
+    done
+    return 1
+}
+if [ -n "$ORTAM" ] && ortam_bul; then
+    # /usr: initramfs ustte, ortamdaki sistem/usr altta (salt okunur birlesim)
+    mount -t overlay ortam -o lowerdir=/usr:/media/sistem/sistem/usr /usr || echo "  UYARI: /usr birlestirilemedi"
+fi
+# kalici veri bolumu (diske kurulumda): /etc degisiklikleri ve /home saklanir
+VERI=$(findfs LABEL=LUMANOV-VERI 2>/dev/null)
+if [ -n "$VERI" ] && mount -t ext4 "$VERI" /veri 2>/dev/null; then
+    mkdir -p /veri/etc-ust /veri/etc-is /veri/home /veri/root
+    [ -d /veri/home/lumanov ] || cp -a /home/. /veri/home/
+    mount -t overlay etc -o lowerdir=/etc,upperdir=/veri/etc-ust,workdir=/veri/etc-is /etc
+    mount --bind /veri/home /home
+    mount --bind /veri/root /root
+    echo "  veri  : $VERI (kalici)"
+fi
+
 # suruculer: acilista var olan aygitlar (soguk takma) + sonradan takilanlar (mdev -d)
 yukle() {
     find /sys/devices -name modalias -exec cat {} + 2>/dev/null | sort -u | while read a; do
@@ -38,13 +72,22 @@ for n in /sys/class/net/*; do
     ip link set "$n" up && udhcpc -q -b -i "$n" -s /etc/udhcpc.sh >/dev/null 2>&1 &
 done
 
+# Linux araclari (GLib, Firefox, su) icin /etc/passwd ve /etc/group: /etc/kullanicilar'dan
+# (bicim: ad:uid:ev:tam ad:yonetici)
+{ echo "root:x:0:0:root:/root:/usr/bin/sh"
+  while IFS=: read ad uid ev tam yon; do
+      [ -n "$ad" ] && [ "$uid" != 0 ] && echo "$ad:x:$uid:$uid:$tam:$ev:/bin/sh"
+  done < /etc/kullanicilar; } > /etc/passwd
+{ echo "root:x:0:"; echo "audio:x:29:"; echo "video:x:44:"
+  while IFS=: read ad uid ev tam yon; do [ -n "$ad" ] && [ "$uid" != 0 ] && echo "$ad:x:$uid:"; done < /etc/kullanicilar; } > /etc/group
+mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
 chown -R 1000:1000 /home/lumanov 2>/dev/null
 chmod 700 /home/lumanov
 
 # surec yoneticisi (PID 1): sahipsiz surecleri toplar, gorevleri yeniden baslatir
 : > /etc/inittab
 if ! grep -q lumanov.kabuk /proc/cmdline; then
-    echo "::respawn:/bin/windowserver" >> /etc/inittab
+    echo "::respawn:/etc/oturum.sh" >> /etc/inittab
 fi
 if grep -q console=ttyS0 /proc/cmdline || grep -q lumanov.kabuk /proc/cmdline; then
     echo "::respawn:/usr/bin/cttyhack /usr/bin/sh -l" >> /etc/inittab

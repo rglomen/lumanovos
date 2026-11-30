@@ -55,7 +55,7 @@ PROGS    := $(wildcard systemapp/*.c app/*.c system/windowserver/*.c)
 BINS     := $(addprefix $(BUILD)/bin/,$(basename $(notdir $(PROGS))))
 ROOTFS   := $(shell find rootfs -type f)
 
-.PHONY: all uefi run run-uefi run-nogui run-ahci run-usb run-iso iso dist clean linux hazirla lnx run-lnx run-lnx-kabuk
+.PHONY: all uefi run run-uefi run-nogui run-ahci run-usb run-iso iso dist clean linux hazirla lnx run-lnx run-lnx-kabuk lnx-iso run-lnx-iso
 .SECONDARY:
 all: $(BUILD)/.boot-stamp $(BUILD)/.fs-stamp $(BUILD)/efiboot.img
 
@@ -266,6 +266,13 @@ $(eval $(call lnx_link,system/windowserver))
 
 lnx: $(LNX_BINS) rootfs/etc/sistem.luf lnx/hazirla.py lnx/init
 	@python3 -I lnx/hazirla.py $(BUILD)/lnx/ek
+
+# BIOS + UEFI melez ISO (CD, USB bellek, VirtualBox): Limine + Debian cekirdegi + Firefox
+lnx-iso: $(LNX_BINS) rootfs/etc/sistem.luf lnx/hazirla.py lnx/init lnx/iso.py lnx/limine.py
+	@python3 -I lnx/hazirla.py --iso $(BUILD)/lnx/ek
+run-lnx-iso:
+	$(QEMU) $(ACCEL) -smp 4 -m 2048M -cdrom $(BUILD)/LumanovOS-linux.iso -boot d -vga std \
+	  -device qemu-xhci -device usb-tablet -nic user,model=e1000 -device intel-hda -device hda-output -serial stdio
 
 LNX_QEMU = $(QEMU) $(ACCEL) -smp 4 -m 2048M -no-reboot -kernel $(BUILD)/lnx/vmlinuz -initrd $(BUILD)/lnx/initrd.img \
            -vga std -device qemu-xhci -device usb-tablet -device usb-kbd -nic user,model=e1000

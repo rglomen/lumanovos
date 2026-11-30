@@ -25,6 +25,8 @@ import sys
 import tarfile
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MIRROR = "https://deb.debian.org/debian/"
 SUITE = "trixie"
@@ -226,7 +228,8 @@ BUSYBOX_APPLETS = ["sh", "ash", "init", "mount", "umount", "modprobe", "insmod",
                    "grep", "sleep", "uname", "poweroff", "reboot", "halt", "dmesg", "chown", "chmod", "hostname",
                    "ps", "top", "free", "df", "du", "vi", "less", "head", "tail", "sed", "awk", "kill", "ln", "cp",
                    "mv", "rm", "ping", "wget", "nc", "lspci", "lsusb", "hexdump", "env", "sync", "date", "clear",
-                   "true", "false", "test", "[", "xzcat", "stty", "fbset", "switch_root", "uptime", "touch", "which"]
+                   "true", "false", "test", "[", "xzcat", "stty", "fbset", "switch_root", "uptime", "touch", "which",
+                   "dd", "seq", "mountpoint", "readlink", "basename", "dirname", "tee", "xargs", "blockdev"]
 
 
 def vga_font(pk):
@@ -284,8 +287,95 @@ def vga_font(pk):
     return None
 
 
+LIMINE_COMMIT = "7a9013f305de0bea1f6310e76e7baba30499fef0"     # v10.x-binary
+LIMINE_FILES = ["BOOTX64.EFI", "limine-bios.sys", "limine-bios-cd.bin", "limine-uefi-cd.bin", "limine-bios-hdd.h", "LICENSE"]
+
+
+def limine_files():
+    d = os.path.join(CACHE, "limine-" + LIMINE_COMMIT[:12])
+    os.makedirs(d, exist_ok=True)
+    for f in LIMINE_FILES:
+        p = os.path.join(d, f)
+        if not os.path.exists(p):
+            print("  indir limine/" + f)
+            data = fetch("https://raw.githubusercontent.com/limine-bootloader/limine/%s/%s" % (LIMINE_COMMIT, f))
+            open(p + ".tmp", "wb").write(data)
+            os.replace(p + ".tmp", p)
+    return d
+
+
+LIMINE_CONF = """# LumanovOS - Limine onyukleyici
+timeout: 3
+interface_branding: LumanovOS
+wallpaper_style: centered
+
+/LumanovOS
+    protocol: linux
+    path: boot():/boot/vmlinuz
+    module_path: boot():/boot/initrd.img
+    cmdline: quiet lumanov.ortam={ortam}
+
+/LumanovOS (metin modu, kurtarma kabugu)
+    protocol: linux
+    path: boot():/boot/vmlinuz
+    module_path: boot():/boot/initrd.img
+    cmdline: lumanov.kabuk lumanov.ortam={ortam}
+"""
+
+
+def iso_kok(kok, lim):
+    """ISO icerigi: /boot (cekirdek, initrd, Limine), /EFI, /sistem (Linux kutuphaneleri, Firefox)"""
+    shutil.rmtree(kok, ignore_errors=True)
+    os.makedirs(os.path.join(kok, "boot/limine"))
+    os.makedirs(os.path.join(kok, "EFI/BOOT"))
+    shutil.copy(os.path.join(OUT, "vmlinuz"), os.path.join(kok, "boot/vmlinuz"))
+    shutil.copy(os.path.join(OUT, "initrd.img"), os.path.join(kok, "boot/initrd.img"))
+    for f in ("limine-bios.sys", "limine-bios-cd.bin", "limine-uefi-cd.bin", "LICENSE"):
+        shutil.copy(os.path.join(lim, f), os.path.join(kok, "boot/limine", f if f != "LICENSE" else "LICENSE-limine.txt"))
+    shutil.copy(os.path.join(lim, "BOOTX64.EFI"), os.path.join(kok, "EFI/BOOT/BOOTX64.EFI"))
+    from limine import hdd_image
+    open(os.path.join(kok, "boot/limine/limine-bios-hdd.bin"), "wb").write(hdd_image(os.path.join(lim, "limine-bios-hdd.h")))
+    conf = LIMINE_CONF.format(ortam="canli")
+    ek = os.environ.get("LNX_CMDLINE_EK")                  # test: orn. "console=ttyS0"
+    if ek:
+        conf = conf.replace("cmdline: ", "cmdline: %s " % ek)
+    open(os.path.join(kok, "boot/limine/limine.conf"), "w").write(conf)
+    # Linux kullanici alani kutuphaneleri (make linux): /usr altina; /lib zaten /usr/lib
+    sis = os.path.join(kok, "sistem")
+    os.makedirs(os.path.join(sis, "usr/lib"))
+    open(os.path.join(sis, "LUMANOVOS"), "w").write("LumanovOS sistem ortami\n")
+    rf = os.path.join(ROOT, "rootfs")
+    n = 0
+    for line in open(os.path.join(ROOT, "tools/linux-dosyalari.txt")):
+        if line.startswith("#") or not line.strip():
+            continue
+        rel = line.split()[0]
+        src = os.path.join(rf, rel)
+        if not os.path.exists(src):
+            continue
+        dst_rel = "usr/lib/" + rel[4:] if rel.startswith("lib/") else rel
+        dst = os.path.join(sis, dst_rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copy(src, dst)
+        if rel.endswith(".so") or ".so." in rel or "firefox-esr/firefox" in rel or rel.endswith("glxtest") or rel.endswith("vaapitest"):
+            os.chmod(dst, 0o755)
+        n += 1
+    # depoda tutulan Firefox ayarlari ve ICU verisi
+    for rel in ("usr/lib/firefox-esr/browser/defaults/preferences/lumanov.js",
+                "usr/lib/firefox-esr/distribution/policies.json", "usr/share/icu/74.2/icudt74l.dat"):
+        src = os.path.join(rf, rel)
+        if os.path.exists(src):
+            os.makedirs(os.path.dirname(os.path.join(sis, rel)), exist_ok=True)
+            shutil.copy(src, os.path.join(sis, rel))
+    return n
+
+
 def main():
     extra = sys.argv[1] if len(sys.argv) > 1 else None
+    make_iso = "--iso" in sys.argv
+    if make_iso:
+        sys.argv.remove("--iso")
+        extra = sys.argv[1] if len(sys.argv) > 1 else None
     os.makedirs(CACHE, exist_ok=True)
     os.makedirs(OUT, exist_ok=True)
     pk = packages()
@@ -315,12 +405,30 @@ def main():
     for a in BUSYBOX_APPLETS:
         c.symlink("usr/bin/" + a, "busybox")
     c.symlink("sbin/mdev", "../usr/bin/busybox")
+    c.symlink("sbin/findfs", "../usr/bin/busybox")
+    c.symlink("sbin/mke2fs", "../usr/bin/busybox")
+    c.symlink("sbin/mkdosfs", "../usr/bin/busybox")
+    c.symlink("sbin/losetup", "../usr/bin/busybox")
+    c.symlink("sbin/fdisk", "../usr/bin/busybox")
     c.symlink("sbin/modprobe", "../usr/bin/busybox")
     c.symlink("lib", "usr/lib")
     c.tree(os.path.join(stage, "usr/lib/modules"), "usr/lib/modules")
     c.file("init", open(os.path.join(ROOT, "lnx", "init"), "rb").read(), 0o755)
     c.file("etc/udhcpc.sh", open(os.path.join(ROOT, "lnx", "udhcpc.sh"), "rb").read(), 0o755)
-    c.file("etc/mdev.conf", b'$MODALIAS=.* 0:0 660 @modprobe -q -b "$MODALIAS"\nsnd/.* 0:0 666\ndri/.* 0:0 666\n')
+    c.file("etc/oturum.sh", open(os.path.join(ROOT, "lnx", "oturum.sh"), "rb").read(), 0o755)
+    c.file("etc/mdev.conf", b"""$MODALIAS=.* 0:0 660 @modprobe -q -b "$MODALIAS"
+null 0:0 666
+zero 0:0 666
+full 0:0 666
+random 0:0 666
+urandom 0:0 666
+tty 0:0 666
+ptmx 0:0 666
+fuse 0:0 666
+kvm 0:0 660
+snd/.* 0:0 666
+dri/.* 0:0 666
+""")
     c.file("etc/profile", b'export PATH=/bin:/usr/bin:/sbin\nPS1="lumanov:\\w# "\n')
     c.file("etc/hostname", b"lumanov\n")
     # bizim sistemimiz: /etc, /home, yazi tipleri (rootfs/), programlar (ek dizin)
@@ -339,6 +447,16 @@ def main():
         f.write(gzip.compress(data, 6))
     print("  LNX  build/lnx/vmlinuz (%s, %d MB) + initrd.img (%d MB)" % (
         kver, os.path.getsize(os.path.join(OUT, "vmlinuz")) >> 20, os.path.getsize(os.path.join(OUT, "initrd.img")) >> 20))
+    if make_iso:
+        lim = limine_files()
+        kok = os.path.join(OUT, "iso-kok")
+        n = iso_kok(kok, lim)
+        sys.path.insert(0, os.path.join(ROOT, "lnx"))
+        from iso import iso_yaz
+        out = os.path.join(ROOT, "build", "LumanovOS-linux.iso")
+        size = iso_yaz(out, kok, "boot/limine/limine-bios-cd.bin", "boot/limine/limine-uefi-cd.bin",
+                       os.path.join(lim, "limine-bios-hdd.h"))
+        print("  ISO  build/LumanovOS-linux.iso (%d MB, BIOS + UEFI, %d Linux dosyasi)" % (size >> 20, n))
 
 
 if __name__ == "__main__":

@@ -284,15 +284,27 @@ int spawn_io(const char *p, char *const argv[], int flags, const int fds[3]) {
     if (pid == 0) {
         if (fds) for (int i = 0; i < 3; i++) if (fds[i] >= 0 && fds[i] != i) S2(L_dup2, fds[i], i);
         if (flags & SPAWN_DETACH) S0(L_setsid);
+        char **envp = environ_;
+        static char *nenv[64];
+        static char home[96];
         if (flags & SPAWN_AS_UID) {
             int uid = (flags >> 16) & 0xFFFF;
+            /* HOME hedef kullanicinin ev dizini olsun */
+            struct user u;
+            if (user_by_uid(uid, &u) == 0) snprintf(home, sizeof home, "HOME=%s", u.home);
+            else snprintf(home, sizeof home, "HOME=/tmp");
+            int k = 0;
+            for (char **e = environ_; e && *e && k < 62; e++) if (strncmp(*e, "HOME=", 5)) nenv[k++] = *e;
+            nenv[k++] = home;
+            nenv[k] = 0;
+            envp = nenv;
             S2(L_setgroups, 0, 0);
             S1(L_setgid, uid);
             S1(L_setuid, uid);
         }
         uint64_t mask = 0;                      /* engellenen sinyaller devralinmasin */
         S4(L_sigprocmask, 2 /* SIG_SETMASK */, &mask, 0, 8);
-        S3(L_execve, p, argv, environ_);
+        S3(L_execve, p, argv, envp);
         S1(L_exit_group, 127);
     }
     return (int)pid;
