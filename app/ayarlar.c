@@ -788,7 +788,8 @@ static int page_display(int y) {
             if (dd < 0) dd = -dd;
             if (dd < bestd) { bestd = dd; best = k; }
         }
-        snprintf(tag, sizeof tag, "%s%d:%d", (has_fb && fbi.nmodes > 1 && i == 0) ? "Önerilen • " : "", ar[best].a, ar[best].b);
+        snprintf(tag, sizeof tag, "%s%d:%d", (has_fb && i == 0 && !strcmp(fbi.driver, "DRM/KMS")) ? "Önerilen • " : "",
+                 ar[best].a, ar[best].b);
         gfx_text_bold(c, r.x + (r.w - gfx_text_width(res)) / 2, r.y + 10, res, cur ? UI_ACCENT : UI_TEXT);
         gfx_text(c, r.x + (r.w - gfx_text_width(tag)) / 2, r.y + 30, tag, UI_DIM);
         reg(r, K_RES, 0, list[i].w, list[i].h);

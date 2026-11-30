@@ -70,17 +70,21 @@ Açılış menüsünde **Enter**'a, giriş ekranında yine **Enter**'a bas (kull
 
 > 💡 **Firefox için:** En az 2 GB RAM ve donanım hızlandırma (macOS'ta HVF, Linux'ta KVM) gerekir. `make run` ikisini de otomatik açar. Firefox'u Dock'tan ya da terminalde `firefox wikipedia.org` ile aç.
 
-### Linux tabanı (deneysel)
+### Linux tabanı: her bilgisayarda çalışan sürüm
 
-Her bilgisayarda sürücü desteği için masaüstümüzü **Debian 13 çekirdeği** üzerinde de çalıştırıyoruz. Çekirdek derlenmez: Debian'ın hazır çekirdeği ve 3500 sürücü modülü indirilir; pencere sunucusu ve uygulamalar aynı kaynak koddan, Linux sistem çağrılarıyla (`system/libc/linux/`) derlenir.
+Gerçek bilgisayarlarda sürücü desteği için masaüstümüz **Debian 13 çekirdeği** üzerinde de çalışır. Çekirdek derlenmez: Debian'ın hazır çekirdeği (3500 sürücü modülü) ve Wi-Fi / ekran kartı / ses donanım yazılımları indirilir. Pencere sunucusu ve uygulamalar aynı kaynak koddan, Linux sistem çağrılarıyla (`system/libc/linux/`) derlenir; görüntü sunucusu bizimdir (DRM/KMS + evdev, X11/Wayland yok).
 
 ```sh
-make lnx         # build/lnx/vmlinuz + initrd.img (Mac'te ~1 dk, Linux sanal makinesi gerekmez)
-make run-lnx     # QEMU'da masaüstü
-make run-lnx-kabuk   # sadece seri konsol (busybox)
+make linux       # Firefox + Linux kütüphaneleri (bir kez)
+make lnx-iso     # build/LumanovOS-linux.iso: BIOS + UEFI, CD / USB bellek (dd) / VirtualBox
+make run-lnx-iso # QEMU'da ISO'dan aç
+make lnx && make run-lnx   # hızlı geliştirme: ISO'suz, doğrudan çekirdek + initramfs
 ```
 
-Ayrıntılar: [lnx/hazirla.py](lnx/hazirla.py) (paket indirme, depmod, initramfs), [lnx/init](lnx/init) (sürücü yükleme, ağ).
+- **Önyükleme:** Limine (BIOS + UEFI), ISO aynı zamanda USB'ye yazılabilir melez imaj.
+- **Canlı mod → kurulum:** ISO'dan açılınca *LumanovOS Kurulum* gelir; diski 1 GB sistem (FAT32/ESP) + kalıcı veri (ext2) olarak bölümler. Kurulu sistemde `/home` ve `/etc` değişiklikleri kalıcıdır.
+- **Ayarlar:** çözünürlük (monitörün EDID listesi, anında), ses (ALSA), ağ (DHCP, ping, NTP), donanım ağacı, diskler, VNC ekran paylaşımı Linux'ta çalışır.
+- Ayrıntılar: [lnx/hazirla.py](lnx/hazirla.py) (paketler, depmod, initramfs, ISO), [lnx/init](lnx/init) (sürücüler, ortam, kalıcılık), [lnx/iso.py](lnx/iso.py) (ISO 9660 + Rock Ridge + El Torito).
 
 ### VirtualBox'a kurmak
 
