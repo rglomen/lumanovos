@@ -72,6 +72,10 @@ int      getuid(void);
 int      geteuid(void);
 char   **lx_environ(void);                                                   /* Linux: ortam degiskenleri */
 int      lx_setenv(const char *kv);                                          /* "AD=deger" */
+void    *lx_fbdev_map(int *w, int *h, int *pitch, int *bpp, uint64_t *ident, uint64_t *size);  /* /dev/fb0 */
+void     lx_fbdev_unmap(void *p, uint64_t size);
+uint64_t lx_fbdev_ident(void);
+void     lx_console_graphics(int on);                                        /* metin konsolunu gizle */
 int      lx_execve(const char *path, char *const argv[], char *const envp[]);   /* Linux: sureci degistir */
 int      lx_set_ids(int uid, int gid, int ngroups, const int *groups);          /* root: kimlik + gruplar */
 int      lx_echo(int fd, int on);                                               /* uc birim yankisi */

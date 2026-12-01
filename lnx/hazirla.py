@@ -343,7 +343,9 @@ def limine_files():
 
 
 LIMINE_CONF = """# LumanovOS - Limine onyukleyici
-timeout: 3
+# quiet: ekran yazilari gizli; menu icin acilirken (2 sn icinde) bir tusa bas
+timeout: 2
+quiet: yes
 interface_branding: LumanovOS
 wallpaper_style: centered
 

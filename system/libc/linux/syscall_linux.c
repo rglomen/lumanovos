@@ -1290,6 +1290,37 @@ void fb_damage(int x, int y, int w, int h) {
 
 int fb_release(void) { console_graphics(false); return 0; }
 
+/* acilis animasyonu: DRM'e dokunmadan dogrudan /dev/fb0 (efifb/vesafb, sonra surucunun fbdev'i).
+ * ident: tampon kimligi (fiziksel adres ^ boyut); degisirse yeniden eslenmeli. */
+void *lx_fbdev_map(int *w, int *h, int *pitch, int *bpp, uint64_t *ident, uint64_t *size) {
+    int fd = (int)S3(L_open, "/dev/fb0", O_RDWR | L_O_CLOEXEC, 0);
+    if (fd < 0) return 0;
+    uint32_t v[40];
+    uint8_t f[80];
+    if (S3(L_ioctl, fd, 0x4600, v) < 0 || S3(L_ioctl, fd, 0x4602, f) < 0) { close(fd); return 0; }
+    *w = (int)v[0]; *h = (int)v[1]; *bpp = (int)v[6];
+    *pitch = (int)*(uint32_t *)(f + 48);
+    uint64_t start = *(uint64_t *)(f + 16), len = *(uint32_t *)(f + 24);
+    *ident = start ^ (len << 32) ^ (uint64_t)*w << 16 ^ (uint64_t)*h;
+    *size = (uint64_t)*pitch * (uint64_t)*h;
+    long a = sys6(L_mmap, 0, (long)*size, 3, 1, fd, 0);
+    close(fd);
+    return a < 0 && a > -4096 ? 0 : (void *)a;
+}
+void lx_fbdev_unmap(void *p, uint64_t size) { if (p) S2(L_munmap, p, size); }
+uint64_t lx_fbdev_ident(void) {
+    int fd = (int)S3(L_open, "/dev/fb0", O_RDONLY | L_O_CLOEXEC, 0);
+    if (fd < 0) return 0;
+    uint32_t v[40];
+    uint8_t f[80];
+    uint64_t id = 0;
+    if (S3(L_ioctl, fd, 0x4600, v) == 0 && S3(L_ioctl, fd, 0x4602, f) == 0)
+        id = *(uint64_t *)(f + 16) ^ ((uint64_t)*(uint32_t *)(f + 24) << 32) ^ (uint64_t)v[0] << 16 ^ (uint64_t)v[1];
+    close(fd);
+    return id;
+}
+void lx_console_graphics(int on) { console_graphics(on != 0); }
+
 /* ekran goruntusu / VNC (root): gosterilen tamponu salt okunur esle */
 const void *fb_map_ro(long old_pages) {
     (void)old_pages;

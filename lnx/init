@@ -10,6 +10,10 @@ mount -t tmpfs -o mode=1777 shm /dev/shm
 mount -t tmpfs -o mode=1777 tmp /tmp
 mount -t tmpfs run /run
 echo "1 4 1 7" > /proc/sys/kernel/printk
+# acilis animasyonu (pencere sunucusu gelene dek; kurtarma kabugunda yok)
+if ! grep -q lumanov.kabuk /proc/cmdline; then
+    /bin/acilis </dev/null >/dev/null 2>&1 &
+fi
 echo 512 > /proc/sys/net/unix/max_dgram_qlen          # mesaj kapilari (pencere sunucusu) kuyrugu
 echo "0 2147483647" > /proc/sys/net/ipv4/ping_group_range   # ayricaliksiz ping (Ayarlar > Ag testi)
 

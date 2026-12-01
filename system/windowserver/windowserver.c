@@ -19,6 +19,7 @@
 #include "gfx.h"
 #include "ws.h"
 #include "codec.h"
+#include "acilis_cizim.h"
 
 /* ---- kullanici alani uyarlamalari */
 #define HZ 100
@@ -207,7 +208,6 @@ static int mouse_fx, mouse_fy;                  /* imlec hizi icin kesirli kalan
 static uint64_t last_input;
 static char login_pw[32], login_msg[48];
 static int power_action = -1;       /* 0 kapat, 1 yeniden baslat */
-static int splash_pct;
 static struct { bool open; char q[48]; int sel; int res[APP_N], n; } spot;
 
 /* animasyon / canlilik */
@@ -873,6 +873,7 @@ static int menu_item_at(int x, int y) {
 
 static void open_spotlight(void);
 static void open_drawer(void);
+static void enter_power(int action);
 static void logout(void);
 static void start_fade(void);
 
@@ -900,8 +901,8 @@ static void do_action(int action, int arg) {
         dirty_all();
         break;
     case A_LOGOUT:    logout(); break;
-    case A_RESTART:   power_action = 1; state = ST_POWER; dirty_all(); break;
-    case A_SHUTDOWN:  power_action = 0; state = ST_POWER; dirty_all(); break;
+    case A_RESTART:   enter_power(1); break;
+    case A_SHUTDOWN:  enter_power(0); break;
     case A_NEW_WINDOW:
         if (focused >= 0) {
             char path[64];
@@ -1617,16 +1618,8 @@ static void draw_cursor(void) {
     else draw_arrow_cursor();
 }
 
-static void draw_splash(void) {
-    int bw = 200, bx = (W - bw) / 2, by = H / 2 + 30;
-    if (scr.clip.w > bw + 20) {
-        gfx_fill(&scr, 0, 0, W, H, RGB(0, 0, 0));
-        int s = 96;
-        gfx_icon(&scr, (W - s) / 2, H / 2 - 110, s, ICON_ABOUT);
-    }
-    gfx_round(&scr, bx, by, bw, 6, 3, RGB(60, 60, 64));
-    if (splash_pct > 2) gfx_round(&scr, bx, by, bw * splash_pct / 100, 6, 3, RGB(235, 235, 240));
-}
+static int splash_logo_a = 255;                 /* acilis programi yoksa logo burada belirir */
+static void draw_splash(void) { acilis_kare(&scr, W, H, uptime_ms(), splash_logo_a, 255, 0); }
 
 /* ---- giris ekrani: kullanici kartlari, "Diger kullanici" (or. root), parola, guc dugmeleri */
 static char login_name[32];                 /* "Diger kullanici": yazilan kullanici adi */
@@ -1834,10 +1827,23 @@ static void draw_login(void) {
     gfx_text(&scr, W - 18 - gfx_text_width(bl), H - 30, bl, RGB(205, 205, 215));
 }
 
+/* kapanis: masaustu kararir (0-500 ms), logo + halka + yazi (uygulamalar kapanir, diske yazilir),
+ * sonra her sey solar ve makine kapanir (power_tick) */
+static uint64_t power_t0;
+static int power_stage;
 static void draw_power(void) {
-    gfx_fill(&scr, 0, 0, W, H, RGB(0, 0, 0));
-    const char *t = power_action == 1 ? "Yeniden başlatılıyor…" : "LumanovOS kapatılıyor…";
-    gfx_text_scaled(&scr, (W - gfx_text_width_scaled(t, 2)) / 2, H / 2 - 16, t, RGB(230, 230, 235), 2);
+    uint64_t e = uptime_ms() - power_t0;
+    if (e < 500 && fadebuf) {
+        int a = (int)(e * 255 / 500);
+        for (int y = scr.clip.y; y < scr.clip.y + scr.clip.h; y++) {
+            uint32_t *d = backbuf + (size_t)y * W, *sp = fadebuf + (size_t)y * W;
+            for (int x = scr.clip.x; x < scr.clip.x + scr.clip.w; x++) d[x] = gfx_mix(sp[x], 0, a);
+        }
+        return;
+    }
+    int logo_a = e < 900 ? (int)((e - 500) * 255 / 400) : 255;
+    int all_a = e < 2300 ? 255 : e < 2800 ? (int)(255 - (e - 2300) * 255 / 500) : 0;
+    acilis_kare(&scr, W, H, uptime_ms(), logo_a, all_a, power_action == 1 ? "Yeniden başlatılıyor…" : "Kapatılıyor…");
 }
 
 /* ------------------------------------------------------------ bildirimler */
@@ -2179,6 +2185,7 @@ static bool anim_step(void) {
     bool busy = false;
     uint64_t now = ticks();
     if (drawer.open && cfg.anim && now - drawer.t0 <= 20) { dirty_all(); busy = true; }
+    if (state == ST_POWER || state == ST_SPLASH) { dirty_all(); busy = true; }
     if (state == ST_LOGIN && login_shake_t0) { dirty_all(); busy = true; if (now - login_shake_t0 >= 40) login_shake_t0 = 0; }
     if (fading) {
         if (now - fade_t0 >= T_FADE) fading = false;
@@ -2460,7 +2467,7 @@ static void login_select(int i) {
 
 static void login_click(void) {
     int k = login_hit(cur_x, cur_y);
-    if (k >= 100) { power_action = k == 100 ? 1 : 0; state = ST_POWER; dirty_all(); return; }
+    if (k >= 100) { enter_power(k == 100 ? 1 : 0); return; }
     if (k >= 0) { login_select(k); return; }
     if (login_other() && rect_contains(login_field_rect(1), cur_x, cur_y)) { login_field = 1; dirty_all(); return; }
     rect_t f = login_field_rect(0);
@@ -3088,7 +3095,7 @@ static void handle_ctl(struct lum_msg *m) {
     switch (q->cmd) {
     case WMCTL_WALLPAPER_GET: r.result = wallpaper_style; break;
     case WMCTL_WALLPAPER_SET: set_wallpaper((int)q->arg); break;
-    case WMCTL_POWEROFF:      power_action = q->arg ? 1 : 0; state = ST_POWER; dirty_all(); break;
+    case WMCTL_POWEROFF:      enter_power(q->arg ? 1 : 0); break;
     case WMCTL_LOCK:          do_action(A_LOCK, 0); break;
     case WMCTL_LOGOUT:        logout(); break;
     case WMCTL_RELOAD: {
@@ -3311,16 +3318,37 @@ static void handle_msg(struct lum_msg *m) {
 }
 
 /* ------------------------------------------------------------ guc */
-static void power_now(void) {
-    sleep_ms(900);
-    const char *t = "Bilgisayarı güvenle kapatabilirsin.";
-    gfx_fill(&scr, 0, 0, W, H, RGB(0, 0, 0));
-    gfx_text_scaled(&scr, (W - gfx_text_width(t) * 2) / 2, H / 2 - 16, t, RGB(200, 200, 205), 2);
-    present(0, 0, W, H);
-    struct lum_procinfo p[64];                  /* uygulamalari kapat (dosyalar yazilsin) */
-    int n = ps(p, 64);
-    for (int i = 0; i < n; i++) if (p[i].user && p[i].pid != getpid()) kill(p[i].pid);
-    sysctl(SYSCTL_POWER, power_action == 1);
+static void enter_power(int action) {
+    if (state == ST_POWER) return;
+    power_action = action;
+    menu_close();
+    drawer.open = false;
+    if (spot.open) close_spotlight();
+    if (state == ST_DESKTOP) { dirty_all(); compose(); }          /* menusuz son kare */
+    if (fadebuf) memcpy(fadebuf, backbuf, (size_t)W * H * 4);       /* kararacak son goruntu */
+    fading = false;
+    state = ST_POWER;
+    power_t0 = uptime_ms();
+    power_stage = 0;
+    dirty_all();
+}
+
+static void power_tick(void) {
+    uint64_t e = uptime_ms() - power_t0;
+    if (power_stage == 0 && e >= 700) {            /* uygulamalari kapat (dosyalarini yazsinlar) */
+        power_stage = 1;
+        struct lum_procinfo p[128];
+        int n = ps(p, 128), me = getpid();
+        for (int i = 0; i < n; i++) if (p[i].user && p[i].pid != me && p[i].pid != 1) kill(p[i].pid);
+    }
+    if (power_stage == 1 && e >= 1600) { power_stage = 2; sync(); }
+    if (power_stage == 2 && e >= 2850) {
+        power_stage = 3;
+        gfx_clip(&scr, rect_make(0, 0, W, H));
+        gfx_fill(&scr, 0, 0, W, H, RGB(0, 0, 0));
+        present(0, 0, W, H);
+        sysctl(SYSCTL_POWER, power_action == 1);
+    }
 }
 
 /* ekran tamponunu esle, arka tamponlari ayir (acilista ve cozunurluk degisince) */
@@ -3377,7 +3405,9 @@ int main(void) {
     if (fsinfo(&fi) == 0) live_mode = fi.live;
     reload_users();
     load_settings();
-    sleep_ms(400);                              /* acilis kayitlari bir an gorunsun */
+    struct lum_stat ast;
+    bool early_splash = stat("/run/acilis.pid", &ast) == 0;    /* Linux: acilis programi calisiyor */
+    if (!early_splash) sleep_ms(400);           /* yerli: acilis kayitlari bir an gorunsun */
     if (!setup_display()) { printf("windowserver: ekran eslenemedi\n"); return 2; }
     {   /* kayitli cozunurluk (Ayarlar > Ekran) */
         char eb[32];
@@ -3394,14 +3424,17 @@ int main(void) {
             }
         }
     }
+    {   /* acilis programina "ekrani devraldim" de */
+        int bf = open("/run/acilis-bitti", O_WRONLY | O_CREAT | O_TRUNC);
+        if (bf >= 0) close(bf);
+    }
 
-    /* acilis ekrani: logo bir kez, sonra yalnizca ilerleme cubugu (akici 50 FPS) */
+    /* acilis ekraninin devami: ayni logo + halka; acilis programi yoksa logo burada belirir */
     state = ST_SPLASH;
-    splash_pct = 0;
-    dirty_all();
-    compose();
-    for (splash_pct = 5; splash_pct <= 100; splash_pct += 5) {
-        add_dirty(rect_make((W - 200) / 2 - 2, H / 2 + 28, 204, 10));
+    uint64_t s0 = uptime_ms(), sdur = early_splash ? 900 : 1600;
+    for (uint64_t t = 0; t < sdur; t = uptime_ms() - s0) {
+        splash_logo_a = early_splash ? 255 : t < 700 ? (int)(t * 255 / 700) : 255;
+        dirty_all();
         compose();
         sleep_ms(16);
     }
@@ -3455,7 +3488,7 @@ int main(void) {
         }
         bool busy = anim_step();
         compose();
-        if (state == ST_POWER) power_now();
+        if (state == ST_POWER) power_tick();
         if (rq_head == rq_tail && !has_dirty) {
             /* animasyon varsa 60 FPS (16 ms), yoksa bir sonraki saniye */
             long ms = busy ? 16 : (long)(1000 - uptime_ms() % 1000 + 4);

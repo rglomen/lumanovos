@@ -124,6 +124,12 @@ int  getuid(void)                           { return (int)sc(SYS_GETUID, 0, 0, 0
 int  geteuid(void)                          { return getuid(); }
 char **lx_environ(void)                     { return 0; }
 int  lx_setenv(const char *kv)               { (void)kv; return -E_NOSYS; }
+void *lx_fbdev_map(int *w, int *h, int *pitch, int *bpp, uint64_t *ident, uint64_t *size) {
+    (void)w; (void)h; (void)pitch; (void)bpp; (void)ident; (void)size; return 0;
+}
+void lx_fbdev_unmap(void *p, uint64_t size) { (void)p; (void)size; }
+uint64_t lx_fbdev_ident(void) { return 0; }
+void lx_console_graphics(int on) { (void)on; }
 int  lx_execve(const char *p, char *const argv[], char *const envp[]) { (void)p; (void)argv; (void)envp; return -E_NOSYS; }
 int  lx_set_ids(int uid, int gid, int ngroups, const int *groups) { (void)gid; (void)ngroups; (void)groups; return setuid(uid); }
 int  lx_echo(int fd, int on) { (void)fd; (void)on; return -E_NOSYS; }
