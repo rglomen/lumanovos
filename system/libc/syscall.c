@@ -130,6 +130,13 @@ void *lx_fbdev_map(int *w, int *h, int *pitch, int *bpp, uint64_t *ident, uint64
 void lx_fbdev_unmap(void *p, uint64_t size) { (void)p; (void)size; }
 uint64_t lx_fbdev_ident(void) { return 0; }
 void lx_console_graphics(int on) { (void)on; }
+int  wifi_arayuz(char *out, int n) { (void)out; (void)n; return -E_NOSYS; }
+int  wifi_durum(struct lum_wifi_durum *d) { memset(d, 0, sizeof *d); return -E_NOSYS; }
+int  wifi_tara(void) { return -E_NOSYS; }
+int  wifi_liste(struct lum_wifi_ag *out, int max) { (void)out; (void)max; return -E_NOSYS; }
+int  wifi_baglan(const char *ssid, const char *parola) { (void)ssid; (void)parola; return -E_NOSYS; }
+int  wifi_kes(void) { return -E_NOSYS; }
+int  wifi_unut(const char *ssid) { (void)ssid; return -E_NOSYS; }
 int  lx_execve(const char *p, char *const argv[], char *const envp[]) { (void)p; (void)argv; (void)envp; return -E_NOSYS; }
 int  lx_set_ids(int uid, int gid, int ngroups, const int *groups) { (void)gid; (void)ngroups; (void)groups; return setuid(uid); }
 int  lx_echo(int fd, int on) { (void)fd; (void)on; return -E_NOSYS; }

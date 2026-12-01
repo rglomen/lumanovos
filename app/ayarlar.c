@@ -147,7 +147,7 @@ static int g(const char *k) {
 }
 
 /* ------------------------------------------------------------ kontroller */
-enum { K_TOGGLE, K_SLIDER, K_PICK, K_BUTTON, K_FIELD, K_SIDE, K_RES, K_DELUSER, K_DBLTEST, K_ONLINE, K_ADMINUSER, K_LANG };
+enum { K_TOGGLE, K_SLIDER, K_PICK, K_BUTTON, K_FIELD, K_SIDE, K_RES, K_DELUSER, K_DBLTEST, K_ONLINE, K_ADMINUSER, K_LANG, K_WIFI };
 struct ctl { rect_t r; int kind; const char *key; int a, b; };
 static struct ctl ctls[140];
 static int nctl;
@@ -176,7 +176,8 @@ static uint32_t msg_col;
 #define F_AUTH_NM 9
 #define F_AUTH_PW 10
 #define F_ROOT_PW 11
-static ui_field_t fields[12];
+#define F_WIFI_PW 12
+static ui_field_t fields[13];
 
 static void reg(rect_t r, int kind, const char *key, int a, int b) {
     if (nctl < 140) ctls[nctl++] = (struct ctl){r, kind, key, a, b};
@@ -444,8 +445,15 @@ enum {
     B_NOTIFY_TEST = 1, B_DHCP, B_NETTEST, B_NTP, B_SAVE_HOST, B_SAVE_PW, B_CLEAR_PW,
     B_LOCK, B_LOGOUT, B_ADD_USER, B_TOGGLE_ADMIN, B_EMPTY_TRASH, B_SYNC_FS,
     B_REBOOT, B_SHUTDOWN, B_PLAY_STARTUP, B_ONLINE_LOAD, B_WP_PATTERN, B_SHARE_TOGGLE, B_SHARE_PW,
-    B_AUTH, B_ROOT_SET, B_ROOT_LOCK,
+    B_AUTH, B_ROOT_SET, B_ROOT_LOCK, B_WIFI_SCAN, B_WIFI_JOIN, B_WIFI_OFF, B_WIFI_FORGET,
 };
+
+/* ---- Wi-Fi durumu (Ag sayfasi) */
+static struct lum_wifi_ag wnets[16];
+static int nwnets, wifi_sel = -1;
+static char wifi_sel_ssid[33];
+static uint64_t wifi_scan_t, wifi_list_t;
+static bool wifi_started;
 
 struct fs_scan { long bytes; uint64_t shared_blks; };
 
@@ -590,6 +598,34 @@ static void action(int id) {
         break;
     }
     case B_TOGGLE_ADMIN: new_admin = !new_admin; break;
+    case B_WIFI_SCAN:
+        if (wifi_tara() == 0) { say(_("Kablosuz ağlar taranıyor…"), UI_DIM); wifi_scan_t = uptime_ms(); wifi_list_t = 0; }
+        else say(_("Tarama başlatılamadı (kablosuz hizmet hazır değil)."), UI_RED);
+        break;
+    case B_WIFI_OFF:
+        wifi_kes();
+        say(_("Kablosuz bağlantı kesildi."), UI_GREEN);
+        wifi_list_t = 0;
+        break;
+    case B_WIFI_FORGET:
+        if (wifi_sel_ssid[0] && wifi_unut(wifi_sel_ssid) == 0) {
+            say(_("Ağ unutuldu: parolası silindi."), UI_GREEN);
+            wifi_sel = -1;
+            wifi_list_t = 0;
+        }
+        break;
+    case B_WIFI_JOIN: {
+        if (!wifi_sel_ssid[0]) break;
+        int r = wifi_baglan(wifi_sel_ssid, fields[F_WIFI_PW].text[0] ? fields[F_WIFI_PW].text : 0);
+        memset(fields[F_WIFI_PW].text, 0, sizeof fields[F_WIFI_PW].text);
+        fields[F_WIFI_PW].len = 0;
+        if (r == -E_INVAL) say(_("WPA parolası 8-63 karakter olmalı."), UI_RED);
+        else if (r < 0) say(_("Bağlanılamadı (kablosuz hizmet yanıt vermedi)."), UI_RED);
+        else { say(_("Bağlanıyor… Parola yanlışsa birkaç saniye içinde bağlantı kurulamaz."), UI_DIM); wifi_sel = -1; }
+        focus = -1;
+        wifi_list_t = 0;
+        break;
+    }
     case B_AUTH: {
         char spec[128];
         snprintf(spec, sizeof spec, "%s:%s", fields[F_AUTH_NM].text, fields[F_AUTH_PW].text);
@@ -907,11 +943,102 @@ static int page_sound(int y) {
     return y + ROW + 20;
 }
 
+#ifdef LUM_LINUX
+static void signal_bars(int x, int y, int dbm, uint32_t on) {
+    int lv = dbm >= -55 ? 4 : dbm >= -65 ? 3 : dbm >= -75 ? 2 : 1;
+    for (int i = 0; i < 4; i++) gfx_round(c, x + i * 5, y + 12 - i * 4, 3, 4 + i * 4, 1, i < lv ? on : UI_LINE);
+}
+
+static int wifi_section(int y) {
+    char ifn[32];
+    section(&y, "Wi-Fi");
+    if (wifi_arayuz(ifn, sizeof ifn) < 0) {
+        ui_card(c, rect_make(CX, y, CW, 56));
+        gfx_text_bold(c, CX + 16, y + 10, _("Kablosuz ağ kartı bulunamadı"), UI_TEXT);
+        gfx_text(c, CX + 16, y + 30, _("Kart takılıysa sürücüsü ya da donanım yazılımı (firmware) eksik olabilir."), UI_DIM);
+        return y + 72;
+    }
+    if (!wifi_started) { wm_ctl(WMCTL_ROOTOP, ROOTOP_WIFI); wifi_started = true; wifi_tara(); wifi_scan_t = uptime_ms(); }
+    uint64_t now = uptime_ms();
+    if (now - wifi_scan_t > 15000) { wifi_tara(); wifi_scan_t = now; }
+    if (now - wifi_list_t > 2000) {
+        int k = wifi_liste(wnets, 16);
+        nwnets = k < 0 ? 0 : k;
+        wifi_list_t = now;
+    }
+    struct lum_wifi_durum d;
+    int dr = wifi_durum(&d);
+    ui_card(c, rect_make(CX, y, CW, 60));
+    uint32_t dot = dr < 0 ? UI_RED : d.durum == WIFI_BAGLI ? UI_GREEN : d.durum == WIFI_BAGLANIYOR ? UI_ORANGE : UI_DIM;
+    gfx_circle(c, CX + 26, y + 30, 8, dot);
+    char t[128];
+    if (dr < 0) snprintf(t, sizeof t, "%s", _("Kablosuz hizmet başlatılamadı"));
+    else if (d.durum == WIFI_BAGLI) snprintf(t, sizeof t, _("Bağlı: %s"), d.ssid);
+    else if (d.durum == WIFI_BAGLANIYOR) snprintf(t, sizeof t, _("Bağlanıyor: %s…"), d.ssid);
+    else snprintf(t, sizeof t, "%s", _("Bağlı değil"));
+    ui_text_clip(c, CX + 46, y + 11, CW - 330, t, UI_TEXT);
+    if (d.durum == WIFI_BAGLI && d.ip[0]) snprintf(t, sizeof t, "%s  •  %s", ifn, d.ip);
+    else snprintf(t, sizeof t, "%s", ifn);
+    gfx_text(c, CX + 46, y + 32, t, UI_DIM);
+    button(CX + CW - 266, y + 15, 110, _("Tara"), B_WIFI_SCAN, false);
+    if (d.durum == WIFI_BAGLI || d.durum == WIFI_BAGLANIYOR) button(CX + CW - 148, y + 15, 134, _("Bağlantıyı Kes"), B_WIFI_OFF, false);
+    y += 72;
+    if (!nwnets) {
+        gfx_text(c, CX + 4, y, now - wifi_scan_t < 6000 ? _("Ağlar aranıyor…") : _("Çevrede kablosuz ağ bulunamadı."), UI_DIM);
+        return y + 30;
+    }
+    int rows = nwnets > 8 ? 8 : nwnets;
+    card(y, rows);
+    for (int i = 0; i < rows; i++) {
+        struct lum_wifi_ag *a = &wnets[i];
+        int yy = y + i * ROW;
+        bool sel = wifi_sel >= 0 && !strcmp(a->ssid, wifi_sel_ssid);
+        if (sel) gfx_round(c, CX + 4, yy + 3, CW - 8, ROW - 6, 6, UI_SELECT);
+        signal_bars(CX + 16, yy + (ROW - 16) / 2, a->sinyal, UI_TEXT);
+        ui_text_clip(c, CX + 48, yy + (ROW - FONT_H) / 2, CW - 230, a->ssid, UI_TEXT);
+        int rx = CX + CW - 16;
+        if (a->guvenlik != WIFI_ACIK) {                 /* asma kilit */
+            rx -= 12;
+            gfx_round(c, rx, yy + ROW / 2 - 1, 11, 9, 2, UI_DIM);
+            gfx_round(c, rx + 2, yy + ROW / 2 - 6, 7, 8, 3, UI_DIM);
+            gfx_round(c, rx + 4, yy + ROW / 2 - 4, 3, 5, 1, sel ? UI_SELECT : UI_WHITE);
+        }
+        const char *tag = a->bagli ? _("Bağlı") : a->kayitli ? _("Kayıtlı") : a->guvenlik == WIFI_KURUMSAL ? _("Kurumsal") : "";
+        if (tag[0]) gfx_text(c, rx - 10 - gfx_text_width(tag), yy + (ROW - FONT_H) / 2, tag, a->bagli ? UI_GREEN : UI_DIM);
+        reg(rect_make(CX, yy, CW, ROW), K_WIFI, 0, i, 0);
+    }
+    y += rows * ROW + 10;
+    if (wifi_sel >= 0) {                                /* secili ag icin islemler */
+        struct lum_wifi_ag *a = 0;
+        for (int i = 0; i < nwnets; i++) if (!strcmp(wnets[i].ssid, wifi_sel_ssid)) a = &wnets[i];
+        if (!a) { wifi_sel = -1; return y; }
+        if (a->guvenlik == WIFI_KURUMSAL) {
+            gfx_text(c, CX + 4, y + 6, _("Kurumsal (802.1X) ağlar henüz desteklenmiyor."), UI_ORANGE);
+            return y + 34;
+        }
+        if (!a->bagli && !a->kayitli && a->guvenlik != WIFI_ACIK) {
+            snprintf(t, sizeof t, _("\"%s\" parolası"), a->ssid);
+            ui_text_clip(c, CX + 4, y + 7, 200, t, UI_TEXT);
+            field(CX + 210, y, 220, F_WIFI_PW, true, _("en az 8 karakter"));
+            button(CX + 440, y, 110, _("Bağlan"), B_WIFI_JOIN, true);
+        } else if (!a->bagli) {
+            button(CX, y, 110, _("Bağlan"), B_WIFI_JOIN, true);
+            if (a->kayitli) button(CX + 120, y, 110, _("Unut"), B_WIFI_FORGET, false);
+        } else button(CX, y, 150, _("Bu Ağı Unut"), B_WIFI_FORGET, false);
+        y += 44;
+    }
+    return y + 8;
+}
+#endif
+
 static int page_network(int y) {
     struct lum_netinfo n;
     memset(&n, 0, sizeof n);
     net_info(&n);
     char b[80], a[16];
+#ifdef LUM_LINUX
+    y = wifi_section(y);
+#endif
     section(&y, _("Ağ Durumu"));
     ui_card(c, rect_make(CX, y, CW, 64));
     uint32_t dot = !n.present ? UI_DIM : !n.link ? UI_RED : n.configured ? UI_GREEN : UI_ORANGE;
@@ -1486,6 +1613,18 @@ static void click(int x, int y) {
             if (!strcmp(k->key, "tema") || !strcmp(k->key, "vurgu")) ui_theme_load();
             if (k->b == 1) sound_play(k->a);
             return;
+        case K_WIFI:
+#ifdef LUM_LINUX
+            if (k->a >= 0 && k->a < nwnets) {
+                wifi_sel = k->a;
+                snprintf(wifi_sel_ssid, sizeof wifi_sel_ssid, "%s", wnets[k->a].ssid);
+                memset(fields[F_WIFI_PW].text, 0, sizeof fields[F_WIFI_PW].text);
+                fields[F_WIFI_PW].len = 0;
+                if (!wnets[k->a].kayitli && !wnets[k->a].bagli && wnets[k->a].guvenlik != WIFI_ACIK &&
+                    wnets[k->a].guvenlik != WIFI_KURUMSAL) focus = F_WIFI_PW;
+            }
+#endif
+            return;
         case K_LANG:
             if (k->a >= 0 && k->a < ndil) {
                 const char *kod = diller[k->a].kod;
@@ -1586,6 +1725,7 @@ int main(void) {
                     else if (focus >= F_NEW_ID && focus <= F_NEW_PW) action(B_ADD_USER);
                     else if (focus == F_AUTH_NM || focus == F_AUTH_PW) action(B_AUTH);
                     else if (focus == F_ROOT_PW) action(B_ROOT_SET);
+                    else if (focus == F_WIFI_PW) action(B_WIFI_JOIN);
                     else focus = -1;
                 } else if (e.key == KEY_ESC) {
                     if (focus == F_SEARCH) { fields[F_SEARCH].text[0] = '\0'; fields[F_SEARCH].len = 0; }

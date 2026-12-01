@@ -3250,6 +3250,14 @@ static void handle_ctl(struct lum_msg *m) {
         break;
     }
     case WMCTL_ROOTOP:                          /* kullanici uygulamalari adina root islemi */
+        if (q->arg == ROOTOP_WIFI) {                    /* kablosuz kartlar icin wpa_supplicant (herkes isteyebilir) */
+            struct lum_stat ws;
+            if (stat("/etc/wifi.sh", &ws) < 0) { r.result = -E_NOSYS; break; }
+            char *argv[] = {"wifi.sh", 0};
+            int pid = spawn("/etc/wifi.sh", argv, 0);
+            r.result = pid < 0 ? pid : wait(pid);
+            break;
+        }
         if (!admin) { r.result = -E_PERM; break; }
         r.result = q->arg == ROOTOP_DHCP ? net_dhcp() : q->arg == ROOTOP_NTP ? net_ntp() : -E_INVAL;
         break;

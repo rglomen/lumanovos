@@ -268,7 +268,7 @@ BUSYBOX_APPLETS = ["sh", "ash", "init", "mount", "umount", "modprobe", "insmod",
                    "mv", "rm", "ping", "wget", "nc", "lspci", "lsusb", "hexdump", "env", "sync", "date", "clear",
                    "true", "false", "test", "[", "xzcat", "stty", "fbset", "switch_root", "uptime", "touch", "which",
                    "dd", "seq", "mountpoint", "readlink", "basename", "dirname", "tee", "xargs", "blockdev", "stat", "su", "id", "groups", "passwd", "chgrp", "expr",
-                   "mkswap", "swapon", "swapoff"]
+                   "mkswap", "swapon", "swapoff", "udhcpd", "pidof", "rfkill"]
 
 
 def vga_font(pk):
@@ -449,16 +449,17 @@ def iso_kok(kok, lim):
         src = os.path.join(rf, rel)
         if not os.path.exists(src):
             continue
-        dst_rel = "usr/lib/" + rel[4:] if rel.startswith("lib/") else rel
+        dst_rel = "usr/lib/" + rel[4:] if rel.startswith("lib/") else "usr/sbin/" + rel[5:] if rel.startswith("sbin/") else rel
         dst = os.path.join(sis, dst_rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copy(src, dst)
-        if rel.endswith(".so") or ".so." in rel or "firefox-esr/firefox" in rel or rel.endswith("glxtest") or rel.endswith("vaapitest"):
+        if rel.endswith(".so") or ".so." in rel or "firefox-esr/firefox" in rel or rel.endswith("glxtest") or rel.endswith("vaapitest") \
+                or "sbin/" in rel:
             os.chmod(dst, 0o755)
         n += 1
     # donanim yazilimi: /usr/lib/firmware (= /lib/firmware)
     fw = firmware_dir()
-    shutil.copytree(fw, os.path.join(sis, "usr/lib/firmware"), ignore=shutil.ignore_patterns(".tamam*"))
+    shutil.copytree(fw, os.path.join(sis, "usr/lib/firmware"), ignore=shutil.ignore_patterns(".tamam*"), dirs_exist_ok=True)
     # depoda tutulan Firefox ayarlari ve ICU verisi
     for rel in ("usr/lib/firefox-esr/browser/defaults/preferences/lumanov.js",
                 "usr/lib/firefox-esr/distribution/policies.json", "usr/share/icu/74.2/icudt74l.dat"):
@@ -515,6 +516,8 @@ def main():
     c.file("init", open(os.path.join(ROOT, "lnx", "init"), "rb").read(), 0o755)
     c.file("etc/udhcpc.sh", open(os.path.join(ROOT, "lnx", "udhcpc.sh"), "rb").read(), 0o755)
     c.file("etc/oturum.sh", open(os.path.join(ROOT, "lnx", "oturum.sh"), "rb").read(), 0o755)
+    c.file("etc/wifi.sh", open(os.path.join(ROOT, "lnx", "wifi.sh"), "rb").read(), 0o755)
+    c.file("etc/wifi-olay.sh", open(os.path.join(ROOT, "lnx", "wifi-olay.sh"), "rb").read(), 0o755)
     c.file("etc/mdev.conf", b"""$MODALIAS=.* 0:0 660 @modprobe -q -b "$MODALIAS"
 null 0:0 666
 zero 0:0 666

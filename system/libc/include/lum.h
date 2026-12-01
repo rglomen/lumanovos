@@ -117,6 +117,18 @@ int      blk_list(struct lum_blkinfo *b, int max);     /* ham diskler (kurulum) 
 int      blk_io(int write, struct lum_blkio *io);    /* 0 = tamam */
 int      radio_list(struct lum_radio *r, int max);   /* kablosuz kartlar + Bluetooth */
 int      radio_scan(void);
+/* Wi-Fi (Linux tabani: wpa_supplicant uzerinden; yerli: -E_NOSYS) */
+enum { WIFI_ACIK, WIFI_WEP, WIFI_WPA, WIFI_WPA3, WIFI_KURUMSAL };                 /* guvenlik */
+enum { WIFI_BAGLI_DEGIL, WIFI_TARANIYOR, WIFI_BAGLANIYOR, WIFI_BAGLI, WIFI_KAPALI };  /* durum */
+struct lum_wifi_ag { char ssid[33]; char bssid[18]; int sinyal; int frekans; int guvenlik; int bagli; int kayitli; };
+struct lum_wifi_durum { int durum; char arayuz[32]; char ssid[33]; char ip[20]; };
+int      wifi_arayuz(char *out, int n);                       /* ilk kablosuz arayuz; yoksa -E_NOENT */
+int      wifi_durum(struct lum_wifi_durum *d);
+int      wifi_tara(void);                                     /* sonuclar birkac saniyede gelir */
+int      wifi_liste(struct lum_wifi_ag *out, int max);         /* bagli olan once, sinyale gore */
+int      wifi_baglan(const char *ssid, const char *parola);    /* parola: acik/kayitli agda NULL */
+int      wifi_kes(void);
+int      wifi_unut(const char *ssid);
 /* Unix soket sunucusu (Linux istemcileri icin; or. X11) */
 int      usock_listen(const char *name);            /* "/yol" ya da "@soyut" */
 int      usock_accept(int fd);                      /* -E_AGAIN: bekleyen yok */

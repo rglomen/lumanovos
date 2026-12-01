@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Firefox ESR ve Linux kutuphanelerini Alpine Linux'tan (v3.20, birkac dosya v3.21) indirip rootfs'e koyar.
+"""Firefox ESR, Wi-Fi araclari (wpa_supplicant, iw) ve Linux kutuphanelerini Alpine Linux'tan (v3.20, birkac dosya v3.21) indirip rootfs'e koyar.
 
 Kullanim: python3 tools/linux-indir.py            (make linux ayni isi yapar)
 
@@ -23,7 +23,7 @@ MIRROR = "https://dl-cdn.alpinelinux.org/alpine/"
 REPOS = ["main", "community"]
 # dal -> (kok paketler, bagimliliklar da cozulsun mu)
 BRANCHES = {
-    "v3.20": (["firefox-esr", "xkeyboard-config", "musl"], True),
+    "v3.20": (["firefox-esr", "xkeyboard-config", "musl", "wpa_supplicant", "iw", "wireless-regdb"], True),
     "v3.21": (["libx11", "libxau", "libxdmcp", "libbsd", "libmd", "libxcb"], False),
 }
 CACHE = os.path.join(ROOT, "tools", ".alpine-cache")

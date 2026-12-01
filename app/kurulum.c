@@ -958,6 +958,7 @@ static void draw(window_t *w) {
         break;
 #ifdef LUM_LINUX
     case S_USER:
+        if (!focus_f) focus_f = &f_full;                /* klavyeyle hemen yazmaya baslanabilsin */
         heading(c, _("Kullanıcı Hesabı"), _("Bu bilgisayarı kullanacak yönetici hesabını oluştur"));
         field(c, CX0, 96, CW / 2 - 8, _("Adın ve soyadın"), &f_full, false, _("örn: Ali Yılmaz"));
         field(c, CX0 + CW / 2 + 8, 96, CW / 2 - 8, _("Kullanıcı adı"), &f_user, false, "ali");

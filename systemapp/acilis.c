@@ -4,7 +4,7 @@
  * /dev/fb0 uzerine logo + isilti + donen halka cizer. Ekran surucusu yuklenince
  * fb0 degisir (efifb -> drm fbdev): yeniden eslenir. Pencere sunucusu baslayinca
  * /run/acilis-bitti olusturur; acilis o an cikar ve sunucu ayni kareyi devralir.
- * Pencere sunucusu hic gelmezse 90 sn sonra kendiliginden cikar. */
+ * Pencere sunucusu 60 sn icinde gelmezse metin konsolunu geri acip cikar (hata gorunsun). */
 #include "lum.h"
 #include "gfx.h"
 #include "acilis_cizim.h"
@@ -48,7 +48,11 @@ int main(void) {
     canvas_t c;
     for (;;) {
         uint64_t now = uptime_ms();
-        if (stat("/run/acilis-bitti", &st) == 0 || now - t0 > 90000) break;
+        if (stat("/run/acilis-bitti", &st) == 0) break;
+        if (now - t0 > 60000) {                         /* masaustu gelmedi: hata mesajlari gorunsun */
+            lx_console_graphics(0);
+            break;
+        }
         if (!fb || now - last_check >= 250) {           /* surucu degisti mi? */
             last_check = now;
             uint64_t id = lx_fbdev_ident();
