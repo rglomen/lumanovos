@@ -2731,7 +2731,10 @@ static void handle_ctl(struct lum_msg *m) {
                 if (wn->y + wn->h > H) wn->y = H - wn->h - 2 > MENU_H + TITLE_H ? H - wn->h - 2 : MENU_H + TITLE_H;
             }
             theme_broadcast();
-        } else r.result = rr;
+        } else {
+            r.result = rr;
+            if (rr < 0) { setup_display(); theme_broadcast(); }   /* eski tampon birakilmis olabilir: yeniden esle */
+        }
         break;
     }
     default: r.result = -E_INVAL;

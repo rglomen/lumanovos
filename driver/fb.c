@@ -73,7 +73,7 @@ bool fb_can_switch(void) { return bga_ok || svga_ok; }
 /* desteklenen modlar: BGA/SVGA -> standart liste; VESA -> stage2'nin BIOS'tan topladigi */
 int fb_modes(int16_t (*out)[2], int max) {
     static const int16_t std[][2] = {{800, 600}, {1024, 768}, {1152, 864}, {1280, 720}, {1280, 800},
-        {1280, 1024}, {1366, 768}, {1440, 900}, {1600, 900}, {1680, 1050}, {1920, 1080}, {1920, 1200}};
+        {1280, 1024}, {1360, 768}, {1440, 900}, {1600, 900}, {1680, 1050}, {1920, 1080}, {1920, 1200}};
     int n = 0;
     if (bga_ok || svga_ok) {
         for (unsigned i = 0; i < sizeof std / sizeof std[0] && n < max; i++) { out[n][0] = std[i][0]; out[n][1] = std[i][1]; n++; }
@@ -95,6 +95,16 @@ static void enable_wc(uint64_t base, uint64_t size) {
     lo = (lo & ~0x0000FF00u) | 0x00000100u;                 /* PA1 = WC (01) */
     __asm__ volatile("wbinvd; wrmsr" :: "a"(lo), "d"(hi), "c"(0x277) : "memory");
     vmm_set_pwt(base, size);
+}
+
+/* Satir genisligi (piksel): QEMU, Mac'te (HVF) ekran tamponunun guncellenen alanini
+ * (pitch*(h-1) + w*4 bayt) 4 KB'in kati degilse kendini kapatir (hvf-all.c
+ * do_hv_vm_protect). 1680x1050, 1600x900, 1440x900 gibi modlarda satirlar biraz
+ * doldurulur: p*(h-1) + w = 0 (mod 1024). Gercek donanimda zararsiz. */
+static int bga_pitch_px(int w, int h) {
+    for (int p = (w + 7) & ~7; p < w + 1024; p += 8)        /* QEMU: sanal genislik 8'in kati */
+        if (((long)p * (h - 1) + w) % 1024 == 0 && (long)p * 4 * h <= 16L * 1024 * 1024) return p;
+    return w;
 }
 
 bool fb_set_mode(int w, int h, struct framebuffer *out) {
@@ -132,10 +142,15 @@ bool fb_set_mode(int w, int h, struct framebuffer *out) {
         vbe_write(VBE_VWIDTH, (uint16_t)w);
         vbe_write(VBE_ENABLE, 0x01 | 0x40);      /* etkin + dogrusal framebuffer */
         if (vbe_read(VBE_XRES) != w || vbe_read(VBE_YRES) != h) return false;
+        int vw = bga_pitch_px(w, h);             /* etkinlestirme sanal genisligi sifirlar: sonra yaz */
+        if (vw != w) {
+            vbe_write(VBE_VWIDTH, (uint16_t)vw);
+            if (vbe_read(VBE_VWIDTH) != vw) { vbe_write(VBE_VWIDTH, (uint16_t)w); vw = w; }
+        }
         out->addr = (uint8_t *)(uint64_t)lfb_phys;
         out->width = w;
         out->height = h;
-        out->pitch = w * 4;
+        out->pitch = vw * 4;
         out->bpp = 32;
         out->driver = "Bochs BGA";
     }

@@ -1008,6 +1008,24 @@ static void drm_fill_info(void) {
     }
 }
 
+/* QEMU (bochs-drm), Mac'te HVF ile: ekran tamponunun guncellenen alani (pitch*(h-1) + w*4)
+ * 4 KB'in kati degilse QEMU kendini kapatir (hvf-all.c do_hv_vm_protect). Bu durumda
+ * satirlar biraz doldurulur: p*(h-1) + w = 0 (mod 1024). Diger suruculerde dokunulmaz. */
+static int drm_pad_px(int w, int h) {
+    static int bochs = -1;
+    if (bochs < 0) {
+        char b[128];
+        long n = S3(89 /* readlink */, "/sys/class/drm/card0/device/driver", b, sizeof b - 1);
+        if (n > 0) b[n] = 0;
+        bochs = n > 0 && strstr(b, "bochs") != 0;
+    }
+    if (!bochs) return w;
+    for (int p = (w + 7) & ~7; p < w + 1024; p += 8)            /* QEMU: sanal genislik 8'in kati */
+        if (((long)p * (h - 1) + w) % 1024 == 0) return p;
+    return w;
+}
+
+static int drm_set_px(int idx, int pw);
 static int drm_set(int w, int h) {
     int idx = -1;
     for (int i = 0; i < drm_nmodes && idx < 0; i++) if (drm_modes[i].type & 8 && (!w || (drm_modes[i].hdisplay == w && drm_modes[i].vdisplay == h))) idx = i;
@@ -1015,14 +1033,35 @@ static int drm_set(int w, int h) {
     if (idx < 0 && !w) idx = 0;
     if (idx < 0) return -22;
     struct drm_modeinfo *m = &drm_modes[idx];
-    struct { uint32_t h, w, bpp, flags, handle, pitch; uint64_t size; } cd = {m->vdisplay, m->hdisplay, 32, 0, 0, 0, 0};
+    int pw = drm_pad_px(m->hdisplay, m->vdisplay);
+    int r = drm_set_px(idx, pw);
+    if (r < 0 && drm_fb) {
+        /* ekran bellegi (bochs: 16 MB) eski + yeni tampona yetmiyor: once eskisini birak */
+        struct { uint64_t conns; uint32_t nconn, crtc, fb, x, y, gamma, valid; struct drm_modeinfo mode; } off;
+        memset(&off, 0, sizeof off);
+        off.crtc = drm_crtc;
+        S3(L_ioctl, drm_fd, DRM_SETCRTC, &off);
+        if (drm_map) S2(L_munmap, drm_map, drm_size);
+        S3(L_ioctl, drm_fd, DRM_RMFB, &drm_fb);
+        S3(L_ioctl, drm_fd, DRM_DESTROY_DUMB, &drm_handle);
+        drm_map = 0; drm_fb = drm_handle = 0;
+        r = drm_set_px(idx, pw);
+    }
+    if (r < 0 && pw != m->hdisplay) r = drm_set_px(idx, m->hdisplay);   /* son care: doldurmasiz */
+    if (r < 0 && !drm_fb && drm_cur >= 0) drm_set_px(drm_cur, drm_pad_px(drm_modes[drm_cur].hdisplay, drm_modes[drm_cur].vdisplay));
+    return r;
+}
+
+static int drm_set_px(int idx, int pw) {
+    struct drm_modeinfo *m = &drm_modes[idx];
+    struct { uint32_t h, w, bpp, flags, handle, pitch; uint64_t size; } cd = {m->vdisplay, (uint32_t)pw, 32, 0, 0, 0, 0};
     if (S3(L_ioctl, drm_fd, DRM_CREATE_DUMB, &cd) < 0) return -12;
     struct { uint32_t fb_id, w, h, pitch, bpp, depth, handle; } af = {0, m->hdisplay, m->vdisplay, cd.pitch, 32, 24, cd.handle};
     if (S3(L_ioctl, drm_fd, DRM_ADDFB, &af) < 0) { S3(L_ioctl, drm_fd, DRM_DESTROY_DUMB, &cd.handle); return -5; }
     struct { uint32_t handle, pad; uint64_t offset; } md = {cd.handle, 0, 0};
     S3(L_ioctl, drm_fd, DRM_MAP_DUMB, &md);
     long a = sys6(L_mmap, 0, (long)cd.size, 3, 1, drm_fd, (long)md.offset);
-    if (a < 0 && a > -4096) return -12;
+    if (a < 0 && a > -4096) { S3(L_ioctl, drm_fd, DRM_RMFB, &af.fb_id); S3(L_ioctl, drm_fd, DRM_DESTROY_DUMB, &cd.handle); return -12; }
     memset((void *)a, 0, cd.size);
     struct { uint64_t conns; uint32_t nconn, crtc, fb, x, y, gamma, valid; struct drm_modeinfo mode; } sc;
     memset(&sc, 0, sizeof sc);
