@@ -9,9 +9,11 @@
 
 static window_t *win;
 static int hist[HIST];
-static struct lum_procinfo procs[64], prev[64];
+#define MAXP 128
+static struct lum_procinfo procs[MAXP], prev[MAXP];
 static int nproc, nprev, sel_pid = -1;
-static int pct[64];
+static int pct[MAXP];
+static uint64_t last_ms, last_idle, last_total;
 static int cpu_now, list_off;
 
 static rect_t btn_kill(void) { return rect_make(WW - 130, WH - 40, 114, 28); }
@@ -24,16 +26,40 @@ static uint64_t prev_ticks(int pid) {
 static void sample(void) {
     memcpy(prev, procs, sizeof procs);
     nprev = nproc;
-    nproc = ps(procs, 64);
-    uint64_t total = 0, idle = 0;
+    nproc = ps(procs, MAXP);
+    struct lum_sysinfo si;
+    sysinfo(&si);
+    int ncpu = si.cpu_online ? (int)si.cpu_online : 1;
+    uint64_t dms = last_ms && si.uptime_ms > last_ms ? si.uptime_ms - last_ms : 0;
+    /* surec yuzdesi: tikler 250 Hz; tum cekirdeklerin toplam suresine gore (en cok %100) */
+    uint64_t cap = dms * 250 / 1000 * (uint64_t)ncpu;
+    uint64_t sum = 0, idle = 0;
     for (int i = 0; i < nproc; i++) {
-        uint64_t d = procs[i].ticks - prev_ticks(procs[i].pid);
-        total += d;
+        uint64_t pt = prev_ticks(procs[i].pid);
+        uint64_t d = procs[i].ticks >= pt ? procs[i].ticks - pt : 0;
+        sum += d;
         if (procs[i].pid == 0) idle = d;
+        int v = cap ? (int)(d * 100 / cap) : 0;
+        pct[i] = procs[i].pid == 0 ? 0 : v > 100 ? 100 : v;
     }
-    for (int i = 0; i < nproc; i++)
-        pct[i] = total ? (int)((procs[i].ticks - prev_ticks(procs[i].pid)) * 100 / total) : 0;
-    cpu_now = total ? (int)(100 - idle * 100 / total) : 0;
+    /* toplam CPU: sistemin bosta/toplam sayaclari (Linux'ta "bosta" sureci yok) */
+    if (last_total && si.total_ticks > last_total) {
+        uint64_t dt = si.total_ticks - last_total, di = si.idle_ticks >= last_idle ? si.idle_ticks - last_idle : 0;
+        cpu_now = di >= dt ? 0 : (int)(100 - di * 100 / dt);
+    } else if (!si.total_ticks) cpu_now = sum ? (int)(100 - idle * 100 / sum) : 0;
+    else if (!last_total) {                         /* ilk olcum: henuz karsilastiracak yok */
+        last_ms = si.uptime_ms; last_idle = si.idle_ticks; last_total = si.total_ticks;
+        return;
+    }
+    if (cpu_now < 0) cpu_now = 0;
+    if (cpu_now > 100) cpu_now = 100;
+    last_ms = si.uptime_ms; last_idle = si.idle_ticks; last_total = si.total_ticks;
+    /* en cok CPU kullanan uste (pct ile birlikte sirala) */
+    for (int i = 1; i < nproc; i++)
+        for (int j = i; j > 0 && pct[j] > pct[j - 1]; j--) {
+            struct lum_procinfo tp = procs[j]; procs[j] = procs[j - 1]; procs[j - 1] = tp;
+            int tv = pct[j]; pct[j] = pct[j - 1]; pct[j - 1] = tv;
+        }
     memmove(hist, hist + 1, sizeof hist - sizeof hist[0]);
     hist[HIST - 1] = cpu_now;
 }
@@ -65,15 +91,18 @@ static void draw(void) {
     gfx_text_bold(c, 306, 20, "Bellek", UI_TEXT);
     snprintf(t, sizeof t, "%s / %s", a, b);
     gfx_text(c, 306, 40, t, UI_DIM);
-    ui_bar(c, rect_make(306, 62, WW - 330, 10), (int)((si.mem_total - si.mem_free) * 100 / si.mem_total), UI_ACCENT);
-    gfx_text_bold(c, 306, 86, "Disk (LumFS)", UI_TEXT);
+    ui_bar(c, rect_make(306, 62, WW - 330, 10), si.mem_total ? (int)((si.mem_total - si.mem_free) * 100 / si.mem_total) : 0, UI_ACCENT);
+    if (fi.live) snprintf(t, sizeof t, "Disk (canlı mod: RAM)");
+    else if (fi.device[0]) snprintf(t, sizeof t, "Disk (%s)", fi.device);
+    else snprintf(t, sizeof t, "Disk");
+    gfx_text_bold(c, 306, 86, t, UI_TEXT);
     format_size((fi.total_blocks - fi.free_blocks) * fi.block_size, a, sizeof a);
     format_size(fi.total_blocks * fi.block_size, b, sizeof b);
     snprintf(t, sizeof t, "%s / %s", a, b);
     gfx_text(c, 306, 106, t, UI_DIM);
     ui_bar(c, rect_make(306, 128, WW - 330, 10),
-           (int)((fi.total_blocks - fi.free_blocks) * 100 / fi.total_blocks), RGB(255, 149, 0));
-    snprintf(t, sizeof t, "%u süreç", si.tasks);
+           fi.total_blocks ? (int)((fi.total_blocks - fi.free_blocks) * 100 / fi.total_blocks) : 0, RGB(255, 149, 0));
+    snprintf(t, sizeof t, "%d süreç", nproc);
     gfx_text(c, 306, 148, t, UI_DIM);
 
     /* surec tablosu */
@@ -86,7 +115,7 @@ static void draw(void) {
     gfx_text_bold(c, 340, y, "CPU", UI_DIM);
     gfx_text_bold(c, 420, y, "Bellek", UI_DIM);
     y += ROW_H + 2;
-    for (int i = list_off; i < nproc && y < WH - 64; i++, y += ROW_H) {
+    for (int i = list_off; i < nproc && y + ROW_H <= WH - 54; i++, y += ROW_H) {
         struct lum_procinfo *p = &procs[i];
         if (p->pid == sel_pid) gfx_fill(c, 16, y - 2, WW - 32, ROW_H, UI_SELECT);
         snprintf(t, sizeof t, "%d", p->pid);
@@ -107,10 +136,10 @@ static void draw(void) {
 int main(void) {
     win = ui_open_ex("Sistem İzleyici", 580, 440, WIN_RESIZABLE);
     if (!win) return 1;
-    nproc = ps(procs, 64);
+    sample();
     struct lum_sysinfo si;
     sysinfo(&si);
-    uint64_t next = si.uptime_ms;
+    uint64_t next = si.uptime_ms + 1000;
     for (;;) {
         sysinfo(&si);
         if (si.uptime_ms >= next) { sample(); next = si.uptime_ms + 1000; }

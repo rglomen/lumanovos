@@ -394,7 +394,7 @@ int ps(struct lum_procinfo *b, int max) {
                 fields[k] = neg ? -v : v;
             }
             pi->ppid = (int)fields[1];
-            pi->ticks = (uint64_t)(fields[11] + fields[12]) * 4 / 10;   /* 100 Hz -> 250 Hz tik */
+            pi->ticks = (uint64_t)(fields[11] + fields[12]) * 5 / 2;   /* 100 Hz -> 250 Hz tik */
             pi->mem_pages = (uint64_t)fields[21];
             if (pi->pid == 2 || pi->ppid == 2) continue;  /* cekirdek is parcaciklari (kthreadd) listelenmez */
             pi->user = 1;
