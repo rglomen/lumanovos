@@ -1114,7 +1114,7 @@ int main(void) {
                 for (int i = 0; i < ncand && i < 3; i++) if (ui_hit(disk_row(i), e.x, e.y)) sel = i;
 #ifdef LUM_LINUX
             if (state == S_WELCOME)
-                for (int i = 0; i < ndil && i < 6; i++) if (ui_hit(lang_card(i), e.x, e.y)) { lang = i; dil_yukle(diller[i].kod); }
+                for (int i = 0; i < ndil && i < 6; i++) if (ui_hit(lang_card(i), e.x, e.y)) { lang = i; dil_yukle(diller[i].kod); ui_title(w, _("LumanovOS Kurulum")); }
             if (state == S_REGION) {
                 for (int i = 0; i < TZ_ROWS; i++) if (ui_hit(tz_row(i), e.x, e.y) && tz_scroll + i < NTZ) tz_sel = tz_scroll + i;
                 for (int i = 0; i < 2; i++) if (ui_hit(kbd_rect(i), e.x, e.y)) kbd_us = i;
