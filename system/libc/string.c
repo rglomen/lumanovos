@@ -129,6 +129,11 @@ const char *strerror(int e) {
     case E_NAMETOOLONG: return "isim cok uzun";
     case E_NOSYS:       return "sistem cagrisi yok";
     case E_NOTEMPTY:    return "dizin bos degil";
+    case 13:            return "erisim izni yok";
+    case 18:            return "farkli diskler arasinda tasinamaz";
+    case 30:            return "salt okunur dosya sistemi";
+    case 40:            return "cok fazla sembolik baglanti";
+    case 95:            return "desteklenmiyor";
     default:            return "bilinmeyen hata";
     }
 }

@@ -42,10 +42,27 @@ int main(void) {
         gfx_text(c, 262, y, line, UI_TEXT);
         y += 22;
         gfx_text_bold(c, 172, y, "Çekirdek", UI_TEXT);
+#ifdef LUM_LINUX
+        {
+            static char kv[64];
+            if (!kv[0]) {                           /* "Linux version 6.12.117+deb13-amd64 ..." */
+                char vb[160] = "";
+                int fd = open("/proc/version", O_RDONLY);
+                if (fd >= 0) { long n = read(fd, vb, sizeof vb - 1); if (n > 0) vb[n] = 0; close(fd); }
+                char *v = strstr(vb, "version ");
+                char num[40] = "?";
+                if (v) { v += 8; int k = 0; while (v[k] && v[k] != ' ' && k < 39) { num[k] = v[k]; k++; } num[k] = 0; }
+                snprintf(kv, sizeof kv, "Linux %s (64-bit)", num);
+            }
+            gfx_text(c, 262, y, kv, UI_TEXT);
+        }
+#else
         gfx_text(c, 262, y, "Lumanov 64-bit, LumFS (CoW)", UI_TEXT);
+#endif
         y += 22;
         uint64_t s = si.uptime_ms / 1000;
-        snprintf(line, sizeof line, "%lu dk %lu sn, %u süreç", s / 60, s % 60, si.tasks);
+        static struct lum_procinfo pl[128];
+        snprintf(line, sizeof line, "%lu dk %lu sn, %d süreç", s / 60, s % 60, ps(pl, 128));
         gfx_text_bold(c, 172, y, "Açık", UI_TEXT);
         gfx_text(c, 262, y, line, UI_TEXT);
 

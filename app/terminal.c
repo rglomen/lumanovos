@@ -10,7 +10,7 @@
 
 static uint32_t lines[SB][MAXC];
 static uint32_t cols_fg[SB][MAXC];
-static int first, last, ccol, scroll;
+static int first, last, crow, ccol, scroll;      /* crow: imlecin bulundugu satir (mutlak) */
 static uint32_t cur_fg = FG;
 static window_t *win;
 static int in_w, out_r, sh_pid;
@@ -31,18 +31,30 @@ static void clear_line(int n) {
     for (int c = 0; c < MAXC; c++) { line(n)[c] = ' '; lcol(n)[c] = FG; }
 }
 
-static void newline(void) {
-    ccol = 0;
+static void append_line(void) {
     last++;
     clear_line(last);
     if (last - first >= SB) first = last - SB + 1;
 }
 
+static void newline(void) {
+    ccol = 0;
+    if (crow < last) crow++;
+    else { append_line(); crow = last; }
+}
+
 static void clear_screen_all(void) {
     last++;
     first = last;
+    crow = last;
     ccol = 0;
     clear_line(last);
+}
+
+/* ekran izgarasi: son rows() satir; tam ekran programlar (top, vi) icin */
+static int screen_top(void) {
+    while (last - first + 1 < rows()) append_line();
+    return last - rows() + 1;
 }
 
 static void put_cp(uint32_t cp) {
@@ -51,14 +63,54 @@ static void put_cp(uint32_t cp) {
     case '\r': ccol = 0; return;
     case '\t': do put_cp(' '); while (ccol % 8); return;
     case '\b':
-        if (ccol > 0) { ccol--; line(last)[ccol] = ' '; }
+        if (ccol > 0) { ccol--; line(crow)[ccol] = ' '; }
         return;
     }
     if (cp < 32) return;
     if (ccol >= cols()) newline();
-    line(last)[ccol] = cp;
-    lcol(last)[ccol] = cur_fg;
+    line(crow)[ccol] = cp;
+    lcol(crow)[ccol] = cur_fg;
     ccol++;
+}
+
+/* ESC[...X imlec/silme komutlari */
+static void csi(const char *esc, char cmd) {
+    int a[4] = {0, 0, 0, 0}, na = 0;
+    const char *p = esc + 1;
+    if (*p == '?') return;                           /* ozel kipler (imleci gizle vb.) */
+    while (na < 4) {
+        while (*p >= '0' && *p <= '9') a[na] = a[na] * 10 + (*p++ - '0');
+        na++;
+        if (*p != ';') break;
+        p++;
+    }
+    int n = a[0] ? a[0] : 1;
+    switch (cmd) {
+    case 'H': case 'f': {                            /* imleci konumla (1 tabanli) */
+        int top = screen_top();
+        int r = (a[0] ? a[0] : 1) - 1, c = (a[1] ? a[1] : 1) - 1;
+        if (r > rows() - 1) r = rows() - 1;
+        crow = top + r;
+        ccol = c < cols() ? c : cols() - 1;
+        break;
+    }
+    case 'J':
+        if (a[0] == 2 || a[0] == 3) { clear_screen_all(); break; }
+        if (a[0] == 0) {                             /* imlecten ekran sonuna */
+            for (int c = ccol; c < MAXC; c++) { line(crow)[c] = ' '; lcol(crow)[c] = FG; }
+            for (int r = crow + 1; r <= last; r++) clear_line(r);
+        }
+        break;
+    case 'K':                                        /* satir sonuna kadar sil */
+        if (a[0] == 0) for (int c = ccol; c < MAXC; c++) { line(crow)[c] = ' '; lcol(crow)[c] = FG; }
+        else if (a[0] == 2) clear_line(crow);
+        break;
+    case 'A': { int top = screen_top(); crow -= n; if (crow < top) crow = top; break; }
+    case 'B': crow += n; if (crow > last) crow = last; break;
+    case 'C': ccol += n; if (ccol >= cols()) ccol = cols() - 1; break;
+    case 'D': ccol -= n; if (ccol < 0) ccol = 0; break;
+    case 'G': ccol = n - 1 < cols() ? n - 1 : cols() - 1; break;
+    }
 }
 
 static void apply_sgr(const char *esc) {
@@ -86,10 +138,15 @@ static void feed(const char *buf, long n) {
         unsigned char b = (unsigned char)buf[i];
         if (in_esc) {
             if (escn < 23) esc[escn++] = (char)b;
+            if (esc[0] == ']') {                     /* OSC (pencere basligi vb.): BEL ya da ESC \ ile biter */
+                if (b == 7 || b == '\\') in_esc = false;
+                continue;
+            }
+            if (escn == 1 && b != '[' && b != '(' && b != ')') { in_esc = false; continue; }   /* ESC =, ESC > ... */
             if ((b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')) {
                 esc[escn] = 0;
-                if (!strcmp(esc, "[2J")) clear_screen_all();
-                else if (b == 'm' && esc[0] == '[') apply_sgr(esc);
+                if (b == 'm' && esc[0] == '[') apply_sgr(esc);
+                else if (esc[0] == '[') csi(esc, (char)b);
                 in_esc = false;
             }
             continue;
@@ -125,7 +182,7 @@ static void render(void) {
     }
     if (!scroll) {
         int cx = ccol < nc ? ccol : nc - 1;
-        gfx_blend(c, PAD + cx * FONT_W, PAD + (last - top) * FONT_H, FONT_W, FONT_H, RGB(120, 190, 255), 180);
+        if (crow >= top) gfx_blend(c, PAD + cx * FONT_W, PAD + (crow - top) * FONT_H, FONT_W, FONT_H, RGB(120, 190, 255), 180);
     } else {
         char t[32];
         snprintf(t, sizeof t, " %d satır yukarıda ", scroll);

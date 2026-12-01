@@ -112,8 +112,9 @@ int  getuid(void)                               { return (int)S0(L_getuid); }
 int  setuid(int uid)                            { return (int)S1(L_setuid, uid); }
 int  chdir(const char *p)                       { return (int)S1(L_chdir, p); }
 int  getcwd(char *buf, size_t len)              { long r = S2(L_getcwd, buf, len); return r < 0 ? (int)r : 0; }
-int  rename(const char *s, const char *d)       { return (int)S2(L_rename, s, d); }
-int  mkdir(const char *p)                       { return (int)S2(L_mkdir, p, 0755); }
+static void rd_close(void);                     /* dizin degisince readdir onbellegi bosalir */
+int  rename(const char *s, const char *d)       { rd_close(); return (int)S2(L_rename, s, d); }
+int  mkdir(const char *p)                       { rd_close(); return (int)S2(L_mkdir, p, 0755); }
 int  chmod(const char *p, int mode)             { return (int)S2(L_chmod, p, mode); }
 int  chown(const char *p, int uid)              { return (int)S3(L_chown, p, uid, -1); }
 int  getrandom(void *buf, size_t len)           { return (int)S3(L_getrandom, buf, len, 0); }
@@ -121,6 +122,7 @@ void clear_screen(void)                         { write(1, "\033[H\033[2J", 7); 
 int  kill(int pid)                              { return (int)S2(L_kill, pid, 15); }
 
 int unlink(const char *p) {
+    rd_close();
     long r = S1(L_unlink, p);
     if (r == -21 /* EISDIR */ || r == -1 /* EPERM: dizin */) r = S1(L_rmdir, p);
     return (int)r;
@@ -185,53 +187,100 @@ int stat(const char *p, struct lum_stat *st) {
     return 0;
 }
 
-/* i. girdi ("." ve ".." haric); her cagrida dizin bastan okunur */
+/* i. girdi ("." ve ".." haric). Sirali okumada (0, 1, 2, ...) dizin acik tutulur ve
+ * kaldigi yerden devam edilir; aksi halde bastan okunur. */
+static struct { char path[512]; int fd, next; long pos, len; char buf[8192]; } rd = {.fd = -1};
+
+static void rd_close(void) { if (rd.fd >= 0) close(rd.fd); rd.fd = -1; rd.path[0] = 0; }
+
 int readdir(const char *p, int i, struct lum_dirent *e) {
-    int fd = (int)S3(L_open, p, L_O_DIRECTORY | L_O_CLOEXEC, 0);
-    if (fd < 0) return fd;
-    static char buf[8192];
-    int idx = 0, found = 0;
+    if (rd.fd < 0 || i != rd.next || strcmp(rd.path, p)) {
+        rd_close();
+        int fd = (int)S3(L_open, p, L_O_DIRECTORY | L_O_CLOEXEC, 0);
+        if (fd < 0) return fd;
+        rd.fd = fd; rd.next = 0; rd.pos = rd.len = 0;
+        strlcpy(rd.path, p, sizeof rd.path);
+    }
     for (;;) {
-        long n = S3(L_getdents64, fd, buf, sizeof buf);
-        if (n <= 0) break;
-        for (long off = 0; off < n;) {
+        if (rd.pos >= rd.len) {
+            long n = S3(L_getdents64, rd.fd, rd.buf, sizeof rd.buf);
+            if (n <= 0) { rd_close(); return 0; }
+            rd.len = n; rd.pos = 0;
+        }
+        uint16_t reclen = *(uint16_t *)(rd.buf + rd.pos + 16);
+        const char *name = rd.buf + rd.pos + 19;
+        rd.pos += reclen;
+        if (!strcmp(name, ".") || !strcmp(name, "..")) continue;
+        if (rd.next++ != i) continue;
+        memset(e, 0, sizeof *e);
+        strlcpy(e->name, name, sizeof e->name);
+        char full[768];
+        snprintf(full, sizeof full, "%s/%s", strcmp(p, "/") ? p : "", name);
+        struct lstat_ l;
+        if (S2(L_stat, full, &l) == 0) {
+            e->ino = (uint32_t)l.ino;
+            e->type = (l.mode & 0170000) == 0040000 ? FT_DIR : FT_FILE;
+            e->size = (uint64_t)l.size;
+            e->mtime = l.mtime;
+        } else e->type = FT_FILE;
+        return 1;
+    }
+}
+
+/* LumFS'nin aninda kopyasi yerine gercek kopya: klasorler ic ice, izinler korunur;
+ * yarida kalirsa yarim kopya silinir */
+static int copy_file(const char *s, const char *d, uint32_t mode) {
+    int in = (int)S3(L_open, s, O_RDONLY | L_O_CLOEXEC, 0);
+    if (in < 0) return in;
+    int out = (int)S3(L_open, d, O_WRONLY | O_CREAT | O_TRUNC | L_O_CLOEXEC, mode & 07777);
+    if (out < 0) { close(in); return out; }
+    static char b[65536];
+    long n, r = 0;
+    while ((n = read(in, b, sizeof b)) > 0) {
+        long w = write(out, b, (size_t)n);
+        if (w != n) { r = w < 0 ? w : -28 /* ENOSPC */; break; }
+    }
+    if (n < 0) r = n;
+    close(in); close(out);
+    if (r < 0) S1(L_unlink, d);
+    else S2(L_chmod, d, mode & 07777);
+    return (int)r;
+}
+
+static int copy_tree(const char *s, const char *d, int depth) {
+    struct lstat_ l;
+    long r = S2(L_stat, s, &l);
+    if (r < 0) return (int)r;
+    if ((l.mode & 0170000) != 0040000) return copy_file(s, d, l.mode);
+    if (depth > 32) return -40;
+    r = S2(L_mkdir, d, l.mode & 07777);
+    if (r < 0) return (int)r;
+    int fd = (int)S3(L_open, s, L_O_DIRECTORY | L_O_CLOEXEC, 0);
+    if (fd < 0) return fd;
+    char *buf = malloc(8192);
+    char *a = malloc(1024), *bpath = malloc(1024);
+    int res = buf && a && bpath ? 0 : -12;
+    long n;
+    while (!res && (n = S3(L_getdents64, fd, buf, 8192)) > 0)
+        for (long off = 0; off < n && !res;) {
             uint16_t reclen = *(uint16_t *)(buf + off + 16);
             const char *name = buf + off + 19;
             off += reclen;
             if (!strcmp(name, ".") || !strcmp(name, "..")) continue;
-            if (idx++ != i) continue;
-            memset(e, 0, sizeof *e);
-            strlcpy(e->name, name, sizeof e->name);
-            char full[512];
-            snprintf(full, sizeof full, "%s/%s", strcmp(p, "/") ? p : "", name);
-            struct lstat_ l;
-            if (S2(L_stat, full, &l) == 0) {
-                e->ino = (uint32_t)l.ino;
-                e->type = (l.mode & 0170000) == 0040000 ? FT_DIR : FT_FILE;
-                e->size = (uint64_t)l.size;
-                e->mtime = l.mtime;
-            } else e->type = FT_FILE;
-            found = 1;
-            break;
+            snprintf(a, 1024, "%s/%s", s, name);
+            snprintf(bpath, 1024, "%s/%s", d, name);
+            res = copy_tree(a, bpath, depth + 1);
         }
-        if (found) break;
-    }
     close(fd);
-    return found;
+    free(buf); free(a); free(bpath);
+    return res;
 }
 
-/* LumFS'nin aninda kopyasi yerine: gercek kopya */
 int clone(const char *s, const char *d) {
-    int in = open(s, O_RDONLY);
-    if (in < 0) return in;
-    int out = open(d, O_WRONLY | O_CREAT | O_TRUNC);
-    if (out < 0) { close(in); return out; }
-    static char b[65536];
-    long n;
-    while ((n = read(in, b, sizeof b)) > 0)
-        if (write(out, b, (size_t)n) != n) { n = -5; break; }
-    close(in); close(out);
-    return n < 0 ? (int)n : 0;
+    rd_close();
+    struct lstat_ l;
+    if (S2(L_stat, d, &l) == 0) return -17;               /* EEXIST */
+    return copy_tree(s, d, 0);
 }
 
 int fsinfo(struct lum_fsinfo *fi) {
@@ -297,6 +346,8 @@ int pipe(int fds[2], int flags) { return (int)S2(L_pipe2, fds, (flags & O_NONBLO
 static bool watching;            /* port_watch cagrildi: cocuklar signalfd ile toplanir */
 
 int spawn_io(const char *p, char *const argv[], int flags, const int fds[3]) {
+    long acc = S2(21 /* access */, p, 1 /* X_OK */);
+    if (acc < 0) return (int)(acc == -13 ? -8 /* ENOEXEC: calistirma izni yok */ : acc);
     long pid = S0(L_fork);
     if (pid < 0) return (int)pid;
     if (pid == 0) {
@@ -400,7 +451,11 @@ int ps(struct lum_procinfo *b, int max) {
             pi->user = 1;
             snprintf(path, sizeof path, "/proc/%s/status", name);
             static char sb[2048];
-            if (read_file(path, sb, sizeof sb) > 0) pi->uid = (int)num_after(sb, "Uid:");
+            if (read_file(path, sb, sizeof sb) > 0) {
+                pi->uid = (int)num_after(sb, "Uid:");
+                long rss_kb = num_after(sb, "VmRSS:");      /* stat'taki rss yaklasik (kucuk sureclerde 0) */
+                if (rss_kb > 0) pi->mem_pages = (uint64_t)rss_kb / 4;
+            }
             n++;
         }
     }
@@ -432,7 +487,16 @@ int sysinfo(struct lum_sysinfo *si) {
         si->cpu_cores = si->cpu_online = 0;
         for (char *c = b; (c = strstr(c, "\ncpu")) != 0; c += 4) if (c[4] >= '0' && c[4] <= '9') si->cpu_online++;
         si->cpu_cores = si->cpu_online;
-        si->tasks = (uint32_t)num_after(b, "procs_running");
+        si->tasks = 0;
+        int pfd = (int)S3(L_open, "/proc", L_O_DIRECTORY | L_O_CLOEXEC, 0);
+        if (pfd >= 0) {
+            static char db[8192];
+            long n;
+            while ((n = S3(L_getdents64, pfd, db, sizeof db)) > 0)
+                for (long off = 0; off < n; off += *(uint16_t *)(db + off + 16))
+                    if (db[off + 19] >= '1' && db[off + 19] <= '9') si->tasks++;
+            close(pfd);
+        }
     }
     if (read_file("/proc/cpuinfo", b, sizeof b) > 0) {
         char *m = strstr(b, "model name");

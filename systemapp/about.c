@@ -15,10 +15,26 @@ int main(void) {
     printf("   _                     lumanov@lumanovos\n");
     printf("  | |   _   _ _ __ ___   -----------------\n");
     printf("  | |  | | | | '_ ` _ \\  Sistem : LumanovOS " LUM_VERSION " (x86_64)\n");
+#ifdef LUM_LINUX
+    char kv[40] = "Linux";
+    {
+        char vb[160] = "";
+        int fd = open("/proc/version", O_RDONLY);
+        if (fd >= 0) { long n = read(fd, vb, sizeof vb - 1); if (n > 0) vb[n] = 0; close(fd); }
+        char *v = strstr(vb, "version ");
+        if (v) { v += 8; int k = 0; while (v[k] && v[k] != ' ' && k < 30) k++; snprintf(kv, sizeof kv, "Linux %.*s", k, v); }
+    }
+    printf("  | |__| |_| | | | | | | Kernel : %s\n", kv);
+#else
     printf("  | |__| |_| | | | | | | Kernel : Lumanov monolitik cekirdek\n");
+#endif
     printf("  |_____\\__,_|_| |_| |_| CPU    : %s (%u MHz)\n", si.cpu_brand, si.cpu_mhz);
     printf("                         Bellek : %s / %s\n", mu, mt);
+#ifdef LUM_LINUX
+    printf("                         Disk   : %s / %s (%s)\n", du, dt, fi.live ? "RAM, canli mod" : fi.device);
+#else
     printf("                         Disk   : %s / %s (LumFS, CoW)\n", du, dt);
+#endif
     printf("                         Surec  : %u\n", si.tasks);
     printf("                         Acik   : %lu dk %lu sn\n", s / 60, s % 60);
     return 0;

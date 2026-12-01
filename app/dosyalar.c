@@ -9,7 +9,7 @@
 #define STATUS_H 26
 #define CELL_W 100
 #define CELL_H 88
-#define MAXE 256
+#define MAXE 2048
 
 struct entry { char name[64]; uint32_t type; uint64_t size; };
 
@@ -105,8 +105,12 @@ static void select_entry(int i) {
     if (stat(p, &st) < 0) return;
     format_size(st.size, sz, sizeof sz);
     if (st.type == FT_DIR) snprintf(status, sizeof status, "%s — klasör", ents[i].name);
+#ifdef LUM_LINUX
+    else snprintf(status, sizeof status, "%s — %s", ents[i].name, sz);
+#else
     else snprintf(status, sizeof status, "%s — %s, %lu blok (%lu paylaşımlı)", ents[i].name, sz,
                   st.blocks, st.shared_blocks);
+#endif
 }
 
 static void unique_in(const char *dir, const char *base, char *out) {
@@ -186,7 +190,11 @@ static void duplicate(int i) {
     else {
         select_entry(find(name));
         char b[128];
+#ifdef LUM_LINUX
+        snprintf(b, sizeof b, "\"%s\" oluşturuldu.", name);
+#else
         snprintf(b, sizeof b, "\"%s\" anında kopyalandı; veri bloklarını paylaştığı için ek yer kaplamıyor.", name);
+#endif
         notify("Çoğaltıldı", b, ICON_FILES);
     }
 }
@@ -195,15 +203,24 @@ static void delete_entry(int i) {
     char p[LUM_PATH_MAX], name[64], dst[LUM_PATH_MAX];
     path_join(p, ents[i].name);
     if (in_trash()) {
-        rm_rec(p);
+        if (rm_rec(p) < 0) { load(); snprintf(status, sizeof status, "Silinemedi: %s", ents[i].name); return; }
     } else {                                        /* cope tasi: sadece yol degisir */
         mkdir(trash_path);
         unique_in(trash_path, ents[i].name, name);
         path_in(dst, trash_path, name);
-        if (rename(p, dst) == 0) {
+        int r = rename(p, dst);
+        if (r == -18) {                             /* EXDEV: baska disk -> kopyala, sonra sil */
+            r = clone(p, dst);
+            if (r == 0 && rm_rec(p) < 0) r = -E_PERM;
+        }
+        if (r == 0) {
             char b[128];
             snprintf(b, sizeof b, "\"%s\" Çöp Kutusu'na taşındı.", ents[i].name);
             notify("Çöpe atıldı", b, ICON_TRASH);
+        } else {
+            load();
+            snprintf(status, sizeof status, "Çöpe atılamadı: %s", strerror(r));
+            return;
         }
     }
     load();
@@ -329,7 +346,11 @@ static void right_click(int x, int y) {
     if (i >= 0) {
         select_entry(i);
         ctx.items[0] = "Aç";
+#ifdef LUM_LINUX
+        ctx.items[1] = "Çoğalt";
+#else
         ctx.items[1] = "Çoğalt (anında kopya)";
+#endif
         ctx.items[2] = "Yeniden Adlandır";
         ctx.items[3] = in_trash() ? "Kalıcı Olarak Sil" : "Çöp Kutusuna Taşı";
         ctx.n = 4;
@@ -364,9 +385,10 @@ static void click(int x, int y) {
         char name[64], p[LUM_PATH_MAX];
         unique_in(cwd, "yeni klasör", name);
         path_join(p, name);
-        mkdir(p);
+        int r = mkdir(p);
         load();
-        select_entry(find(name));
+        if (r < 0) snprintf(status, sizeof status, "Klasör oluşturulamadı: %s", strerror(r));
+        else select_entry(find(name));
         return;
     }
     if (ui_hit(btn_dup(), x, y) && sel >= 0) { duplicate(sel); return; }

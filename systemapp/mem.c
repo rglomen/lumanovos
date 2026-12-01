@@ -12,7 +12,11 @@ int main(void) {
     format_size(si.heap_used, hu, sizeof hu);
     printf("            Toplam      Kullanilan  Bos\n");
     printf("RAM:        %-11s %-11s %s\n", t, u, f);
+#ifndef LUM_LINUX
     printf("Kernel heap: %-10s %s\n", ht, hu);
+#else
+    (void)ht; (void)hu;
+#endif
     printf("Surec sayisi: %u\n", si.tasks);
     return 0;
 }
