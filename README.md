@@ -2,18 +2,18 @@
 
 # LumanovOS
 
-**Sıfırdan yazılmış, yerli bir x86_64 işletim sistemi.**
+**Linux çekirdeği üzerinde, kendi masaüstü, görüntü sunucusu ve uygulamalarıyla yerli bir işletim sistemi.**
 
-Önyükleyiciden çekirdeğe, dosya sisteminden pencere sunucusuna kadar her satırı bu projede yazıldı.<br>
-Üstelik gerçek **Firefox**'u da çalıştırıyor.
+Her bilgisayarda çalışsın diye çekirdek ve sürücüler Linux'tan (Debian 6.12) gelir;<br>
+ekrana çizilen her piksel, pencere sunucusu, uygulamalar ve kurulum bu projede yazıldı.
 
 ![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-0.9-blue)
 ![Mimari](https://img.shields.io/badge/mimari-x86__64-orange)
-![Dil](https://img.shields.io/badge/dil-C%20%2B%20Assembly-555)
+![Çekirdek](https://img.shields.io/badge/%C3%A7ekirdek-Linux%206.12-555)
 ![Lisans](https://img.shields.io/badge/lisans-MIT-green)
 ![Katkı](https://img.shields.io/badge/katk%C4%B1lar-a%C3%A7%C4%B1k-brightgreen)
 
-<img src="docs/ekran/masaustu.png" width="820" alt="LumanovOS masaüstü">
+<img src="docs/ekran/giris.png" width="820" alt="LumanovOS giriş ekranı">
 
 </div>
 
@@ -21,78 +21,68 @@
 
 ## Bu proje ne?
 
-LumanovOS, "bir işletim sistemi nasıl çalışır?" sorusunun cevabını **yaparak** bulmak isteyenler için yazıldı. Hazır bir Linux dağıtımının üstüne tema giydirmiyoruz. Bilgisayar açıldığı andan itibaren çalışan kodun neredeyse tamamı bu depoda:
+LumanovOS, macOS'tan ilham alan, Türkçe öncelikli bir masaüstü işletim sistemi. Hazır bir masaüstü ortamına (GNOME, KDE) tema giydirmiyoruz:
+Linux çekirdeğinin üstünde çalışan her şey bizim:
 
-- **Önyükleyici:** BIOS (MBR) ve UEFI
-- **Çekirdek:** Çok çekirdekli (SMP) zamanlayıcı, sanal bellek, sistem çağrıları
-- **Dosya sistemi:** Kendi tasarımımız **LumFS** (APFS gibi kopyala-yaz, `cp` anında biter)
-- **Sürücüler:** USB, SATA, NVMe, ağ kartları, ses
-- **Ağ:** TCP/IP yığını ve **TLS 1.3** (HTTPS)
-- **Arayüz:** macOS'tan ilham alan masaüstü (Dock, bildirimler, animasyonlar, açık/koyu tema)
-- **Linux uyumluluğu:** Linux programlarını değiştirmeden çalıştıran katman ve kendi **X11 sunucumuz**. Bu sayede gerçek **Firefox ESR** çalışıyor.
+- **Görüntü sunucusu:** kendi pencere sunucumuz (DRM/KMS + evdev). X11 ve Wayland yok; Linux uygulamaları için kendi X11 sunucumuz var.
+- **Masaüstü:** Dock, uygulama çekmecesi, bildirimler, widget'lar, animasyonlar, açık/koyu tema, buzlu cam giriş ekranı, açılış ve kapanış animasyonu.
+- **Uygulamalar:** Dosyalar, Sistem Ayarları, Terminal, Not Defteri, Resimler, Videolar, Sistem İzleyici, Hesap Makinesi ve gerçek **Firefox ESR**.
+- **Sistem:** kendi C kütüphanemiz, kurulum sihirbazı (dil, bölge, disk, kullanıcı), standart Linux kullanıcı modeli (`sudo`, root ayrı), Wi-Fi, ses, ağ.
+- **Diller:** kaynak dil Türkçe; yeni dil eklemek için bir çeviri dosyası yeterli ([docs/DIL.md](docs/DIL.md)). İngilizce hazır.
 
-Türkçe klavye (TR-Q), Türkçe arayüz ve Türkçe karakterli yazı tipleri baştan beri sistemin parçası.
+> **Lumanov Kernel:** Projenin ilk hâli önyükleyiciden çekirdeğe kadar sıfırdan yazılmıştı. O çekirdek bu depoda `Kernel/`, `bootloader/`, `driver/` altında yaşamaya ve derlenmeye devam ediyor (`make run`), ayrıca geçmişiyle birlikte ayrı bir depoda: **[rglomen/lumanov-kernel](https://github.com/rglomen/lumanov-kernel)**. Gerçek bilgisayarlarda sürücü desteği için LumanovOS artık Linux çekirdeğini kullanıyor; masaüstü ve uygulamalar iki çekirdekte de aynı kaynak koddan derlenir.
 
 ## Ekran görüntüleri
 
-| Firefox (gerçek, değiştirilmemiş) | Her dilden yazı |
+| Masaüstü ve uygulama çekmecesi | Dosyalar |
 |---|---|
-| <img src="docs/ekran/firefox-vikipedi.png" width="420"> | <img src="docs/ekran/firefox-diller.png" width="420"> |
-| **Sistem Ayarları** | **Kurulum sihirbazı (ISO'dan)** |
-| <img src="docs/ekran/ayarlar.png" width="420"> | <img src="docs/ekran/kurulum.png" width="420"> |
+| <img src="docs/ekran/cekmece.png" width="420"> | <img src="docs/ekran/dosyalar.png" width="420"> |
+| **Wi-Fi (Sistem Ayarları)** | **Kurulum sihirbazı** |
+| <img src="docs/ekran/wifi.png" width="420"> | <img src="docs/ekran/kurulum-ozet.png" width="420"> |
+| **Firefox (gerçek, değiştirilmemiş)** | **İngilizce arayüz** |
+| <img src="docs/ekran/firefox-vikipedi.png" width="420"> | <img src="docs/ekran/ingilizce.png" width="420"> |
 
 ## Hızlı başlangıç
 
-macOS ya da Linux'ta (Windows'ta **WSL** ile):
+ISO'lar depoda yok: herkes kendi derler. macOS ya da Linux'ta (Windows'ta **WSL** ile):
 
 ```sh
-git clone https://github.com/rglomen/LumanovOS.git
-cd LumanovOS
-make hazirla     # derleyiciyi (Zig 0.13) ve NASM'yi tools/ altına indirir
-make linux       # Firefox + Linux kütüphaneleri (~270 MB, isteğe bağlı)
-make             # build/lumanov.img
-make run         # QEMU'da aç
+git clone https://github.com/rglomen/lumanovos.git
+cd lumanovos
+make hazirla     # derleyici (Zig 0.13) ve NASM'yi tools/ altına indirir
+make linux       # Firefox, Wi-Fi araçları ve Linux kütüphaneleri (Alpine, SHA-256 doğrulamalı)
+make lnx-iso     # build/LumanovOS-linux.iso: BIOS + UEFI, CD / USB bellek / VirtualBox
+make run-lnx-iso # QEMU'da aç
 ```
 
-Gerekenler: `python3`, `make`, çalıştırmak için **QEMU**.
-- macOS: `brew install qemu` ya da `sudo port install qemu`
-- Ubuntu/Debian: `sudo apt install qemu-system-x86 nasm make python3`
+İlk `make lnx-iso` Debian çekirdeğini, sürücü modüllerini ve donanım yazılımlarını (Wi-Fi, ekran kartı, ses) indirir.
+Gerekenler: `python3`, `make`, denemek için **QEMU** ya da **VirtualBox**.
 
-Açılış menüsünde **Enter**'a, giriş ekranında yine **Enter**'a bas (kullanıcı: `lumanov`, parola yok).
+**VirtualBox:** Yeni sanal makine → Tür *Linux*, Sürüm *Other Linux (64-bit)*, en az 2 GB RAM, en az 8 GB disk, ekran kartı **VMSVGA**.
+ISO'yu optik sürücüye tak ve başlat (BIOS ve UEFI ikisi de çalışır). Giriş ekranında **Enter**: kullanıcı `lumanov`, parola yok.
+Açılan **LumanovOS Kurulum** sihirbazıyla diske kurabilirsin; kurulumdan sonra ISO'yu çıkarıp yeniden başlat.
+
+**Gerçek bilgisayar:** ISO'yu USB belleğe yaz (Windows'ta Rufus **DD kipi**, macOS/Linux'ta `dd`). Açılmazsa Secure Boot'u kapat.
 
 | Komut | Ne yapar |
 |---|---|
-| `make run` | QEMU penceresinde masaüstü (4 çekirdek, 2 GB, ses, ağ) |
-| `make run-nogui` | Sadece terminal, seri konsol |
-| `make run-uefi` | UEFI ile açılış (OVMF) |
-| `make iso` | Kendi ISO'nu üret: `build/LumanovOS-0.9.iso` (BIOS + UEFI) |
-| `make dist` | ISO + VirtualBox (VDI) + VMware (VMDK) + başlatıcılar tek zip'te |
+| `make lnx-iso` | LumanovOS ISO'su (Linux çekirdeği) |
+| `make run-lnx-iso` | ISO'yu QEMU'da aç |
+| `make lnx && make run-lnx` | hızlı geliştirme: ISO'suz, doğrudan çekirdek + initramfs |
+| `make dil` | çeviri şablonunu üret, dil dosyalarını denetle |
+| `make && make run` | **Lumanov Kernel** (sıfırdan yazılmış çekirdek) ile aç |
 
-> 💡 **Firefox için:** En az 2 GB RAM ve donanım hızlandırma (macOS'ta HVF, Linux'ta KVM) gerekir. `make run` ikisini de otomatik açar. Firefox'u Dock'tan ya da terminalde `firefox wikipedia.org` ile aç.
+## Neler var?
 
-### Linux tabanı: her bilgisayarda çalışan sürüm
-
-Gerçek bilgisayarlarda sürücü desteği için masaüstümüz **Debian 13 çekirdeği** üzerinde de çalışır. Çekirdek derlenmez: Debian'ın hazır çekirdeği (3500 sürücü modülü) ve Wi-Fi / ekran kartı / ses donanım yazılımları indirilir. Pencere sunucusu ve uygulamalar aynı kaynak koddan, Linux sistem çağrılarıyla (`system/libc/linux/`) derlenir; görüntü sunucusu bizimdir (DRM/KMS + evdev, X11/Wayland yok).
-
-```sh
-make linux       # Firefox + Linux kütüphaneleri (bir kez)
-make lnx-iso     # build/LumanovOS-linux.iso: BIOS + UEFI, CD / USB bellek (dd) / VirtualBox
-make run-lnx-iso # QEMU'da ISO'dan aç
-make lnx && make run-lnx   # hızlı geliştirme: ISO'suz, doğrudan çekirdek + initramfs
-```
-
-- **Önyükleme:** Limine (BIOS + UEFI), ISO aynı zamanda USB'ye yazılabilir melez imaj.
-- **Canlı mod → kurulum:** ISO'dan açılınca *LumanovOS Kurulum* gelir; diski 1 GB sistem (FAT32/ESP) + kalıcı veri (ext2) olarak bölümler. Kurulu sistemde `/home` ve `/etc` değişiklikleri kalıcıdır.
-- **Ayarlar:** çözünürlük (monitörün EDID listesi, anında), ses (ALSA), ağ (DHCP, ping, NTP), donanım ağacı, diskler, VNC ekran paylaşımı Linux'ta çalışır.
-- **Kullanıcılar (standart Linux):** `/etc/passwd`, `/etc/group`, `/etc/shadow` (SHA-512 `$6$`). Yöneticiler `sudo` grubundadır ve Terminal'de `sudo komut` kullanabilir; standart kullanıcılar sistem ayarları için bir yöneticinin parolasıyla geçici izin alır. `root` ayrı bir hesaptır ve varsayılan olarak kapalıdır (Ayarlar > Kullanıcılar'dan açılabilir, giriş ekranında *Diğer Kullanıcı*). Ses ve ekran aygıtları `audio` / `video` gruplarına açıktır; profil resmi için `~/.face`.
-- **Masaüstü:** buzlu cam giriş ekranı, uygulama çekmecesi (Dock'taki ızgara simgesi ya da Alt+A), dosya yöneticisinde liste/simge görünümü, kopyala/kes/yapıştır, çoklu seçim, arama, Bilgi Al ve resim önizlemeleri.
-- Ayrıntılar: [lnx/hazirla.py](lnx/hazirla.py) (paketler, depmod, initramfs, ISO), [lnx/init](lnx/init) (sürücüler, ortam, kalıcılık), [lnx/iso.py](lnx/iso.py) (ISO 9660 + Rock Ridge + El Torito).
-
-### VirtualBox'a kurmak
-
-1. `make dist`
-2. `build/dist/LumanovOS-0.9/virtualbox-kur.sh` (Windows'ta `.bat`) sanal makineyi hazırlar ve ISO'dan başlatır.
-3. Açılan **LumanovOS Kurulum** sihirbazında **Kur → disk seç → Sil ve Kur**. Bundan sonra sistem diskten açılır.
+- ✅ BIOS + UEFI açılış (Limine), USB'ye yazılabilir melez ISO, VirtualBox / QEMU / VMware
+- ✅ Kurulum sihirbazı: dil, saat dilimi, klavye, sistem bölümü ve takas alanı, kullanıcı, otomatik giriş
+- ✅ Kurulu sistemde kalıcı `/home` ve `/etc` (ext2 veri bölümü)
+- ✅ Linux kullanıcı modeli: `/etc/passwd`, `/etc/shadow` (SHA-512), `sudo` grubu, root varsayılan kapalı
+- ✅ Ekran: monitörün gerçek çözünürlükleri, anında geçiş (DRM/KMS)
+- ✅ Ağ: kablolu (DHCP, DNS, NTP), **Wi-Fi** (WPA2/WPA3, `wpa_supplicant`), VNC ekran paylaşımı
+- ✅ Ses (ALSA), USB klavye/fare/bellek, SATA/NVMe, Debian donanım yazılımları
+- ✅ Gerçek Firefox ESR 115 (HTTPS, sekmeler, tüm dillerde yazı)
+- ✅ Türkçe ve İngilizce arayüz, eklenebilir dil sistemi
 
 ## İlk uygulamanı yaz (5 dakika)
 
@@ -128,48 +118,32 @@ int main(void) {
 ## Proje haritası
 
 ```
-bootloader/   MBR + stage2 (BIOS) ve UEFI önyükleyici
-Kernel/       çekirdek: bellek, zamanlayıcı, SMP, syscall, LumFS, IPC, ağ, Linux katmanı
-driver/       sürücüler: ATA/AHCI/NVMe, xHCI/EHCI USB, e1000/RTL8169/virtio, HDA ses...
-system/       libc, grafik (gfx), resim/video kodekleri, pencere sunucusu
+system/       libc (Linux arka ucu: system/libc/linux/), grafik, kodekler, pencere sunucusu
 app/          masaüstü uygulamaları: Dosyalar, Terminal, Ayarlar, Kurulum, X11 sunucusu...
-systemapp/    kabuk ve komutlar: sh, ls, cp, ps, ping, http...
-rootfs/       sistem diskine giren dosyalar (/etc, /home, yazı tipleri)
-tools/        disk/ISO/yazı tipi üreticileri, indirme betikleri
-docs/         teknik belge (TEKNIK.md) ve ekran görüntüleri
+systemapp/    kabuk ve komutlar: sh, sudo, ls, cp, ps, ping, açılış animasyonu...
+lnx/          Linux tabanı: initramfs/ISO üretici (hazirla.py), init, Wi-Fi, oturum betikleri
+rootfs/       sisteme giren dosyalar (/etc, /home, yazı tipleri, dil dosyaları)
+tools/        indirme betikleri, dil aracı (dil.py), disk/ISO/yazı tipi üreticileri
+docs/         teknik belge (TEKNIK.md), dil sistemi (DIL.md), ekran görüntüleri
+Kernel/, bootloader/, driver/   Lumanov Kernel: sıfırdan yazılmış çekirdek, önyükleyici, sürücüler
 arsiv/        emekliye ayrılmış bileşenler (eski yerli tarayıcı)
 ARK/          sistemi yönetecek yapay zekâ ajanının tasarımı
 ```
 
-Ayrıntılı mimari, disk düzeni ve tüm özellikler: **[docs/TEKNIK.md](docs/TEKNIK.md)**
-
-## Neler çalışıyor?
-
-- ✅ BIOS ve UEFI açılış, canlı ISO, diske kurulum sihirbazı
-- ✅ Çok çekirdek (SMP), kesintili çoklu görev, çok kullanıcı + izinler
-- ✅ LumFS: kopyala-yaz klonlama, çöp kutusu
-- ✅ USB 3/2 (klavye, fare, tablet, bellek, Bluetooth tarama), SATA, NVMe, IDE (DMA)
-- ✅ TCP/IP, DHCP, DNS, TLS 1.3 + X.509 sertifika doğrulama, VNC ekran paylaşımı
-- ✅ JPEG / PNG / WebP / SVG / GIF / MP4 görüntüleme, ses (HD Audio, AC'97)
-- ✅ Linux uygulamaları: musl, pthread, epoll, Unix soketleri, X11 (MIT-SHM)
-- ✅ Gerçek Firefox ESR 115: HTTPS, JIT, sekmeler, CJK/Arapça/Hint yazıları
+Ayrıntılı mimari: **[docs/TEKNIK.md](docs/TEKNIK.md)**
 
 ## Yol haritası: yardıma ihtiyacımız var!
 
-İşletim sistemi geliştirmek göründüğü kadar korkutucu değil. Aşağıdaki işlerin çoğu tek bir dosyada başlayıp bitiyor:
-
 | Zorluk | İş |
 |---|---|
-| 🟢 Kolay | Yeni uygulamalar: saat/alarm, takvim, hava durumu (HTTPS hazır), oyunlar (mayın tarlası, 2048) |
-| 🟢 Kolay | Kabuk komutları: `head`, `tail`, `wc`, `find`, `tree`, `sort` |
-| 🟡 Orta | Gerçek donanım raporu aracı: hangi aygıt tanındı, hangisi değil |
-| 🟡 Orta | Ayarlar'a dil seçeneği, klavye düzenleri (TR-F, US) |
-| 🟡 Orta | Yeni ağ kartı sürücüleri (Intel I219/I225, Realtek RTL8125) |
-| 🔴 Zor | ACPICA entegrasyonu (gerçek bilgisayarlarda kesme yönlendirme, güç yönetimi) |
-| 🔴 Zor | Wi-Fi, ekran kartı hızlandırma, ses kaydı |
+| 🟢 Kolay | Yeni uygulamalar: saat/alarm, takvim, hava durumu, oyunlar (mayın tarlası, 2048) |
+| 🟢 Kolay | **Yeni dil**: `python3 tools/dil.py yeni de Deutsch` ve dosyayı doldur ([docs/DIL.md](docs/DIL.md)) |
+| 🟡 Orta | Menü çubuğunda Wi-Fi / ses / pil simgeleri, kurumsal (802.1X) Wi-Fi |
+| 🟡 Orta | Gerçek donanım raporları: hangi bilgisayarda ne çalıştı, ne çalışmadı (issue aç) |
+| 🟡 Orta | Komut satırı araçlarının çevirisi, yaz/kış saati desteği |
+| 🔴 Zor | Diskte mevcut sistemin yanına kurulum (çift açılış), Bluetooth |
+| 🔴 Zor | Ekran kartı hızlandırma (Mesa), uygulama mağazası |
 | 🔴 Zor | **ARK**: sistemi gözetleyen yapay zekâ ajanı (bkz. `ARK/README.md`) |
-
-Gerçek bilgisayarlarda donanım desteği en büyük eksiğimiz. Çekirdeği Linux tabanına taşımak da masadaki seçeneklerden biri; fikrin varsa bir *issue* aç.
 
 ## Katkıda bulun
 

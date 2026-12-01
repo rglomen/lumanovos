@@ -36,3 +36,7 @@
 __pycache__/
 *.pyc
 /tools/limine/
+
+# make linux ile indirilen Wi-Fi araçları (wpa_supplicant, iw)
+/rootfs/sbin/
+/rootfs/usr/sbin/
