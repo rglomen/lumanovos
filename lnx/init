@@ -44,7 +44,8 @@ ortam_bul() {
 VERI=$(findfs LABEL=LUMANOV-VERI 2>/dev/null)
 if [ -n "$VERI" ] && mount -t ext4 "$VERI" /veri 2>/dev/null; then
     mkdir -p /veri/etc-ust /veri/etc-is /veri/home /veri/root
-    [ -d /veri/home/lumanov ] || cp -a /home/. /veri/home/
+    [ -n "$(ls -A /veri/home 2>/dev/null)" ] || cp -a /home/. /veri/home/   # kurulumda kullanici olusturulmadiysa
+    TAKAS=$(findfs LABEL=LUMANOV-TAKAS 2>/dev/null) && swapon "$TAKAS" 2>/dev/null
     mount -t overlay etc -o lowerdir=/etc,upperdir=/veri/etc-ust,workdir=/veri/etc-is /etc
     mount --bind /veri/home /home
     mount --bind /veri/root /root

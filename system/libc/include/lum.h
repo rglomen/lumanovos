@@ -92,6 +92,7 @@ int      user_check_password(const char *name, const char *pw);   /* root: 1 dog
 int      user_set_password(const char *name, const char *pw);     /* root */
 int      user_locked(const char *name);                           /* 1: hesap kilitli (parolayla girilemez) */
 int      user_lock(const char *name);                             /* root: hesabi kilitle */
+int      user_hash_password(const char *pw, char *hash, size_t n); /* Linux: $6$ ozeti (yeni tuzla) */
 int      user_create(const char *name, const char *full, const char *pw, int admin);  /* root -> uid */
 int      user_remove(const char *name);                           /* root (ev dizinine dokunmaz) */
 int      user_set_admin(const char *name, int admin);             /* root: sudo grubu */

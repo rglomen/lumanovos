@@ -248,6 +248,7 @@ int user_set_admin(const char *name, int admin) {
 }
 
 int user_locked(const char *name) { (void)name; return 0; }
+int user_hash_password(const char *pw, char *hash, size_t n) { (void)pw; if (n) hash[0] = 0; return -E_NOSYS; }
 int user_lock(const char *name) { (void)name; return -E_NOSYS; }
 bool user_in_group(const char *name, const char *group) {
     struct user u;

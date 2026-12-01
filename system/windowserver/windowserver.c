@@ -2301,6 +2301,7 @@ static void login_fail(const char *msg) {
     dirty_all();
 }
 
+static void login_as(struct user *u);
 static void login_try(void) {
     struct user tmp, *u;
     if (in_session) u = &session;
@@ -2318,6 +2319,11 @@ static void login_try(void) {
         login_fail(login_other() ? "Kullanıcı adı ya da parola yanlış" : "Parola yanlış, tekrar dene");
         return;
     }
+    login_as(u);
+}
+
+/* parola dogrulandi (ya da otomatik giris): oturumu ac */
+static void login_as(struct user *u) {
     bool fresh = !in_session;
     if (fresh) { session = *u; in_session = true; welcomed = false; }
     load_settings();
@@ -2968,6 +2974,48 @@ static void fill_info(struct gui_info *gi) {
     gi->h24 = cfg.h24;
 }
 
+/* "anahtar=deger" dosyasinda tek anahtari degistir/ekle */
+static void conf_set(const char *path, const char *key, const char *val) {
+    char b[2048], out[2304];
+    int n = 0, fd = open(path, O_RDONLY);
+    if (fd >= 0) { long r = read(fd, b, sizeof b - 1); close(fd); n = r > 0 ? (int)r : 0; }
+    b[n] = 0;
+    int o = 0;
+    size_t kl = strlen(key);
+    bool done = false;
+    for (char *l = b; *l;) {
+        char *e = strchr(l, '\n');
+        if (e) *e = 0;
+        if (!strncmp(l, key, kl) && l[kl] == '=') { o += snprintf(out + o, sizeof out - (size_t)o, "%s=%s\n", key, val); done = true; }
+        else if (*l) o += snprintf(out + o, sizeof out - (size_t)o, "%s\n", l);
+        if (!e) break;
+        l = e + 1;
+    }
+    if (!done) o += snprintf(out + o, sizeof out - (size_t)o, "%s=%s\n", key, val);
+    fd = open(path, O_WRONLY | O_CREAT | O_TRUNC);
+    if (fd >= 0) { write(fd, out, (size_t)o); close(fd); }
+}
+
+/* /etc/sistem.conf'tan tek deger oku */
+static bool conf_get(const char *path, const char *key, char *out, size_t n) {
+    char b[2048];
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return false;
+    long r = read(fd, b, sizeof b - 1);
+    close(fd);
+    if (r <= 0) return false;
+    b[r] = 0;
+    size_t kl = strlen(key);
+    for (char *l = b; *l;) {
+        char *e = strchr(l, '\n');
+        if (e) *e = 0;
+        if (!strncmp(l, key, kl) && l[kl] == '=') { strlcpy(out, l + kl + 1, n); return true; }
+        if (!e) break;
+        l = e + 1;
+    }
+    return false;
+}
+
 static bool is_admin(int uid) {
     if (uid == 0) return true;
     struct user u;
@@ -3168,8 +3216,9 @@ static void handle_ctl(struct lum_msg *m) {
         break;
     case WMCTL_SET_TZ: {
         if (!admin) { r.result = -E_PERM; break; }
-        int fd = open("/etc/sistem.conf", O_WRONLY | O_CREAT | O_TRUNC);
-        if (fd >= 0) { dprintf(fd, "saat_dilimi=%d\n", (int)q->arg); close(fd); }
+        char v[16];
+        snprintf(v, sizeof v, "%d", (int)q->arg);
+        conf_set("/etc/sistem.conf", "saat_dilimi", v);    /* diger anahtarlar (klavye, otomatik giris) korunur */
         load_settings();
         dirty_all();
         break;
@@ -3442,6 +3491,17 @@ int main(void) {
     cur_x = W / 2;
     cur_y = H / 2;
     state = ST_LOGIN;
+    {   /* otomatik giris (kurulumda secilir): /etc/sistem.conf otomatik_giris=<ad> */
+        char ag[32];
+        struct user au;
+        if (conf_get("/etc/sistem.conf", "otomatik_giris", ag, sizeof ag) && ag[0] &&
+            user_by_name(ag, &au) == 0 && au.uid >= 1000 && !user_locked(ag)) {
+            input_claim(srv_port);
+            login_shown = ticks();
+            active = true;
+            login_as(&au);
+        }
+    }
     refresh_login_pw();
     login_shown = ticks();
     active = true;

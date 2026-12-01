@@ -4,6 +4,7 @@ export PATH=/bin:/usr/bin:/sbin
 export HOME=/root
 export DISPLAY=:0
 export LANG=tr_TR.UTF-8
+[ -f /etc/locale.conf ] && . /etc/locale.conf && export LANG    # kurulumda secilen dil
 export TERM=xterm-256color
 export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 export FONTCONFIG_FILE=/etc/fonts/fonts.conf FONTCONFIG_PATH=/etc/fonts

@@ -267,7 +267,8 @@ BUSYBOX_APPLETS = ["sh", "ash", "init", "mount", "umount", "modprobe", "insmod",
                    "ps", "top", "free", "df", "du", "vi", "less", "head", "tail", "sed", "awk", "kill", "ln", "cp",
                    "mv", "rm", "ping", "wget", "nc", "lspci", "lsusb", "hexdump", "env", "sync", "date", "clear",
                    "true", "false", "test", "[", "xzcat", "stty", "fbset", "switch_root", "uptime", "touch", "which",
-                   "dd", "seq", "mountpoint", "readlink", "basename", "dirname", "tee", "xargs", "blockdev", "stat", "su", "id", "groups", "passwd", "chgrp", "expr"]
+                   "dd", "seq", "mountpoint", "readlink", "basename", "dirname", "tee", "xargs", "blockdev", "stat", "su", "id", "groups", "passwd", "chgrp", "expr",
+                   "mkswap", "swapon", "swapoff"]
 
 
 def vga_font(pk):

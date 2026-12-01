@@ -380,18 +380,24 @@ static int shadow_put(const char *name, const char *hash) {
     return store(SHADOW, out, o, 0640, 42 /* shadow */);
 }
 
-int user_set_password(const char *name, const char *pw) {
-    if (!pw[0]) return shadow_put(name, "");
+/* yeni tuzla $6$ ozeti (kurulum sihirbazi da kullanir) */
+int user_hash_password(const char *pw, char *hash, size_t n) {
+    if (!pw[0]) { if (n) hash[0] = 0; return 0; }
     uint8_t r[12];
     getrandom(r, sizeof r);
-    char setting[40] = "$6$", hash[160];
+    char setting[40] = "$6$";
     for (int i = 0; i < 4; i++) {                       /* 12 rastgele bayt -> 16 karakterlik tuz */
         uint32_t w = (uint32_t)r[i * 3] << 16 | (uint32_t)r[i * 3 + 1] << 8 | r[i * 3 + 2];
         for (int j = 0; j < 4; j++) setting[3 + i * 4 + j] = B64[(w >> (18 - 6 * j)) & 63];
     }
     setting[19] = '\0';
-    if (!crypt6(pw, setting, hash, sizeof hash)) return -E_INVAL;
-    return shadow_put(name, hash);
+    return crypt6(pw, setting, hash, n) ? 0 : -E_INVAL;
+}
+
+int user_set_password(const char *name, const char *pw) {
+    char hash[160];
+    int r = user_hash_password(pw, hash, sizeof hash);
+    return r < 0 ? r : shadow_put(name, hash);
 }
 
 int user_lock(const char *name) { return shadow_put(name, "*"); }
