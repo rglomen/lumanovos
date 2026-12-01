@@ -75,7 +75,7 @@ static void draw(void) {
 
     /* CPU paneli */
     gfx_round(c, 12, 12, 270, 160, 10, UI_WHITE);
-    snprintf(t, sizeof t, "CPU  %%%d  (%u çekirdek SMP)", cpu_now, si.cpu_online ? si.cpu_online : 1);
+    snprintf(t, sizeof t, _("CPU  %%%d  (%u çekirdek SMP)"), cpu_now, si.cpu_online ? si.cpu_online : 1);
     gfx_text_bold(c, 24, 20, t, UI_TEXT);
     rect_t g = rect_make(24, 44, 246, 116);
     gfx_fill(c, g.x, g.y, g.w, g.h, RGB(24, 24, 26));
@@ -88,13 +88,13 @@ static void draw(void) {
     gfx_round(c, 294, 12, WW - 306, 160, 10, UI_WHITE);
     format_size(si.mem_total - si.mem_free, a, sizeof a);
     format_size(si.mem_total, b, sizeof b);
-    gfx_text_bold(c, 306, 20, "Bellek", UI_TEXT);
+    gfx_text_bold(c, 306, 20, _("Bellek"), UI_TEXT);
     snprintf(t, sizeof t, "%s / %s", a, b);
     gfx_text(c, 306, 40, t, UI_DIM);
     ui_bar(c, rect_make(306, 62, WW - 330, 10), si.mem_total ? (int)((si.mem_total - si.mem_free) * 100 / si.mem_total) : 0, UI_ACCENT);
-    if (fi.live) snprintf(t, sizeof t, "Disk (canlı mod: RAM)");
-    else if (fi.device[0]) snprintf(t, sizeof t, "Disk (%s)", fi.device);
-    else snprintf(t, sizeof t, "Disk");
+    if (fi.live) snprintf(t, sizeof t, _("Disk (canlı mod: RAM)"));
+    else if (fi.device[0]) snprintf(t, sizeof t, _("Disk (%s)"), fi.device);
+    else snprintf(t, sizeof t, _("Disk"));
     gfx_text_bold(c, 306, 86, t, UI_TEXT);
     format_size((fi.total_blocks - fi.free_blocks) * fi.block_size, a, sizeof a);
     format_size(fi.total_blocks * fi.block_size, b, sizeof b);
@@ -102,18 +102,18 @@ static void draw(void) {
     gfx_text(c, 306, 106, t, UI_DIM);
     ui_bar(c, rect_make(306, 128, WW - 330, 10),
            fi.total_blocks ? (int)((fi.total_blocks - fi.free_blocks) * 100 / fi.total_blocks) : 0, RGB(255, 149, 0));
-    snprintf(t, sizeof t, "%d süreç", nproc);
+    snprintf(t, sizeof t, _("%d süreç"), nproc);
     gfx_text(c, 306, 148, t, UI_DIM);
 
     /* surec tablosu */
     gfx_round(c, 12, LIST_Y - 4, WW - 24, WH - LIST_Y - 48, 10, UI_WHITE);
-    static const char *states[] = {"?", "hazır", "çalışıyor", "uyuyor", "bekliyor", "zombi"};
+    static const char *states[] = {"?", N_("hazır"), N_("çalışıyor"), "uyuyor", "bekliyor", "zombi"};
     int y = LIST_Y + 4;
     gfx_text_bold(c, 24, y, "PID", UI_DIM);
-    gfx_text_bold(c, 80, y, "İsim", UI_DIM);
-    gfx_text_bold(c, 220, y, "Durum", UI_DIM);
+    gfx_text_bold(c, 80, y, _("İsim"), UI_DIM);
+    gfx_text_bold(c, 220, y, _("Durum"), UI_DIM);
     gfx_text_bold(c, 340, y, "CPU", UI_DIM);
-    gfx_text_bold(c, 420, y, "Bellek", UI_DIM);
+    gfx_text_bold(c, 420, y, _("Bellek"), UI_DIM);
     y += ROW_H + 2;
     for (int i = list_off; i < nproc && y + ROW_H <= WH - 54; i++, y += ROW_H) {
         struct lum_procinfo *p = &procs[i];
@@ -125,16 +125,16 @@ static void draw(void) {
         snprintf(t, sizeof t, "%%%d", p->pid == 0 ? 0 : pct[i]);
         gfx_text(c, 340, y, t, UI_TEXT);
         if (p->user) format_size(p->mem_pages * 4096, t, sizeof t);
-        else snprintf(t, sizeof t, "çekirdek");
+        else snprintf(t, sizeof t, _("çekirdek"));
         gfx_text(c, 420, y, t, UI_TEXT);
     }
-    ui_button(c, btn_kill(), "Sonlandır", sel_pid > 0);
-    gfx_text(c, 16, WH - 34, "Süreç seç, sonra Sonlandır'a bas.", UI_DIM);
+    ui_button(c, btn_kill(), _("Sonlandır"), sel_pid > 0);
+    gfx_text(c, 16, WH - 34, _("Süreç seç, sonra Sonlandır'a bas."), UI_DIM);
     ui_flush(win);
 }
 
 int main(void) {
-    win = ui_open_ex("Sistem İzleyici", 580, 440, WIN_RESIZABLE);
+    win = ui_open_ex(_("Sistem İzleyici"), 580, 440, WIN_RESIZABLE);
     if (!win) return 1;
     sample();
     struct lum_sysinfo si;

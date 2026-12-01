@@ -23,7 +23,7 @@ static int vis_lines(void) { return (WH - TOOL_H - STATUS_H - 8) / FONT_H; }
 static void set_title(void) {
     const char *b = strrchr(path, '/');
     char t[64];
-    snprintf(t, sizeof t, "%s%s — Not Defteri", modified ? "• " : "", b ? b + 1 : path);
+    snprintf(t, sizeof t, _("%s%s — Not Defteri"), modified ? "• " : "", b ? b + 1 : path);
     ui_title(win, t);
 }
 
@@ -34,9 +34,9 @@ static void load(void) {
         long n;
         while (len < CAP - 1 && (n = read(fd, text + len, (size_t)(CAP - 1 - len))) > 0) len += (int)n;
         close(fd);
-        snprintf(msg, sizeof msg, "Açıldı");
+        snprintf(msg, sizeof msg, _("Açıldı"));
     } else {
-        snprintf(msg, sizeof msg, "Yeni dosya");
+        snprintf(msg, sizeof msg, _("Yeni dosya"));
     }
     cur = 0;
     modified = false;
@@ -44,11 +44,11 @@ static void load(void) {
 
 static void save(void) {
     int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC);
-    if (fd < 0) { snprintf(msg, sizeof msg, "Kaydedilemedi: %s", strerror(fd)); return; }
+    if (fd < 0) { snprintf(msg, sizeof msg, _("Kaydedilemedi: %s"), strerror(fd)); return; }
     long w = write(fd, text, (size_t)len);
     close(fd);
     modified = false;
-    snprintf(msg, sizeof msg, w == len ? "Kaydedildi (%d bayt)" : "Kayit hatasi", len);
+    snprintf(msg, sizeof msg, w == len ? _("Kaydedildi (%d bayt)") : _("Kayit hatasi"), len);
     set_title();
 }
 
@@ -111,9 +111,9 @@ static void draw(void) {
     gfx_fill(c, 0, 0, WW, WH, UI_WHITE);
     gfx_fill(c, 0, 0, WW, TOOL_H, UI_PANEL);
     gfx_fill(c, 0, TOOL_H - 1, WW, 1, UI_LINE);
-    ui_button(c, btn_save(), "Kaydet", true);
-    ui_button(c, btn_copy(), "Kopyala", false);
-    ui_button(c, btn_paste(), "Yapıştır", false);
+    ui_button(c, btn_save(), _("Kaydet"), true);
+    ui_button(c, btn_copy(), _("Kopyala"), false);
+    ui_button(c, btn_paste(), _("Yapıştır"), false);
     ui_text_clip(c, 278, 12, WW - 290, path, UI_DIM);
 
     int line = 0, y = TOOL_H + 6;
@@ -143,7 +143,7 @@ static void draw(void) {
     gfx_fill(c, 0, WH - STATUS_H, WW, STATUS_H, UI_PANEL);
     gfx_fill(c, 0, WH - STATUS_H, WW, 1, UI_LINE);
     char st[96];
-    snprintf(st, sizeof st, "Satır %d, Sütun %d   •   %d bayt   •   %s", cl + 1, col_of(cur) + 1, len, msg);
+    snprintf(st, sizeof st, _("Satır %d, Sütun %d   •   %d bayt   •   %s"), cl + 1, col_of(cur) + 1, len, msg);
     gfx_text(c, 10, WH - STATUS_H + 4, st, UI_DIM);
     ui_flush(win);
 }
@@ -153,7 +153,7 @@ static void copy_cur_line(bool cut) {
     int n = le - ls;
     if (n > 0) {
         clip_set(text + ls, n);
-        snprintf(msg, sizeof msg, cut ? "Satır kesildi (%d bayt)" : "Satır panoya kopyalandı (%d bayt)", n);
+        snprintf(msg, sizeof msg, cut ? _("Satır kesildi (%d bayt)") : _("Satır panoya kopyalandı (%d bayt)"), n);
         if (cut) erase(ls, le < len && text[le] == '\n' ? le + 1 : le);
     }
 }
@@ -161,7 +161,7 @@ static void copy_cur_line(bool cut) {
 static void paste_clip(void) {
     char cb[512];
     int n = clip_get(cb, sizeof cb);
-    if (n > 0) { insert(cb, n); snprintf(msg, sizeof msg, "Yapıştırıldı (%d bayt)", n); }
+    if (n > 0) { insert(cb, n); snprintf(msg, sizeof msg, _("Yapıştırıldı (%d bayt)"), n); }
 }
 
 static void key(struct gui_event *e) {
@@ -216,7 +216,7 @@ int main(int argc, char **argv) {
     if (!text) return 1;
     if (argc > 1) snprintf(path, sizeof path, "%s", argv[1]);
     else snprintf(path, sizeof path, "%s/notlar.txt", home_dir());
-    win = ui_open_ex("Not Defteri", 640, 440, WIN_RESIZABLE);
+    win = ui_open_ex(_("Not Defteri"), 640, 440, WIN_RESIZABLE);
     if (!win) return 1;
     load();
     set_title();

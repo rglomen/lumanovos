@@ -86,15 +86,15 @@ static void open_current(void) {
     free(img_px); img_px = 0;
     pan_x = pan_y = 0;
     if (nfiles <= 0) {
-        snprintf(err_msg, sizeof err_msg, "Bu klasörde desteklenen görsel (.jpg, .png, .ico, .qoi, .bmp, .tga, .ppm) yok.");
+        snprintf(err_msg, sizeof err_msg, _("Bu klasörde desteklenen görsel (.jpg, .png, .ico, .qoi, .bmp, .tga, .ppm) yok."));
         return;
     }
     char full[LUM_PATH_MAX];
     snprintf(full, sizeof full, "%s/%s", strcmp(cur_dir, "/") ? cur_dir : "", files[cur_idx]);
     img_px = codec_load_image(full, &img_inf, &img_bytes);
-    if (!img_px) snprintf(err_msg, sizeof err_msg, "Görsel çözülemedi: %s", files[cur_idx]);
+    if (!img_px) snprintf(err_msg, sizeof err_msg, _("Görsel çözülemedi: %s"), files[cur_idx]);
     char title[64];
-    snprintf(title, sizeof title, "%s — Resimler", files[cur_idx]);
+    snprintf(title, sizeof title, _("%s — Resimler"), files[cur_idx]);
     ui_title(win, title);
 }
 
@@ -134,17 +134,17 @@ static void draw(void) {
         snprintf(lbl, sizeof lbl, "%s  (%d / %d)", files[cur_idx], cur_idx + 1, nfiles);
         ui_text_clip(c, 94, 13, W - 390, lbl, UI_TEXT);
     }
-    ui_button(c, btn_rot(), "Döndür", false);
+    ui_button(c, btn_rot(), _("Döndür"), false);
     ui_button(c, btn_zout(), "-", false);
     char zlbl[24];
-    if (zoom_pct == 0) strcpy(zlbl, "Sığdır");
+    if (zoom_pct == 0) strcpy(zlbl, _("Sığdır"));
     else snprintf(zlbl, sizeof zlbl, "%%%d", zoom_pct);
     ui_button(c, btn_fit(), zlbl, zoom_pct == 0);
     ui_button(c, btn_zin(), "+", false);
 
     rect_t area = rect_make(0, TOOL_H, W, H - TOOL_H - STATUS_H - strip);
     if (!img_px) {
-        ui_text_center(c, area, err_msg[0] ? err_msg : "Görsel yok", UI_DIM);
+        ui_text_center(c, area, err_msg[0] ? err_msg : _("Görsel yok"), UI_DIM);
     } else {
         int dw, dh;
         if (zoom_pct == 0) {
@@ -204,7 +204,7 @@ static void step_zoom(int delta) {
 }
 
 int main(int argc, char **argv) {
-    win = ui_open_ex("Resimler", 740, 520, WIN_RESIZABLE);
+    win = ui_open_ex(_("Resimler"), 740, 520, WIN_RESIZABLE);
     if (!win) return 1;
     if (argc > 1) {
         struct lum_stat st;

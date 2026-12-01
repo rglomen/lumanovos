@@ -147,7 +147,7 @@ static int g(const char *k) {
 }
 
 /* ------------------------------------------------------------ kontroller */
-enum { K_TOGGLE, K_SLIDER, K_PICK, K_BUTTON, K_FIELD, K_SIDE, K_RES, K_DELUSER, K_DBLTEST, K_ONLINE, K_ADMINUSER };
+enum { K_TOGGLE, K_SLIDER, K_PICK, K_BUTTON, K_FIELD, K_SIDE, K_RES, K_DELUSER, K_DBLTEST, K_ONLINE, K_ADMINUSER, K_LANG };
 struct ctl { rect_t r; int kind; const char *key; int a, b; };
 static struct ctl ctls[140];
 static int nctl;
@@ -186,18 +186,18 @@ static void say(const char *m, uint32_t col) { snprintf(msg, sizeof msg, "%s", m
 
 /* ------------------------------------------------------------ sayfalar & arama */
 static const struct { const char *name; uint32_t col; const char *glyph; const char *kw; } pages[] = {
-    {"Görünüm",            RGB(88, 86, 214),   "G", "gorunum tema koyu acik vurgu renk duvar kagidi"},
-    {"Ekran",              RGB(0, 122, 255),   "E", "ekran cozunurluk piksel hd gece isigi animasyon"},
-    {"Masaüstü ve Dock",   RGB(52, 170, 220),  "D", "masaustu dock simge buyutec widget cpu"},
-    {"Bildirimler",        RGB(255, 59, 48),   "B", "bildirim rahatsiz etme uyari"},
-    {"Ses",                RGB(255, 45, 85),   "S", "ses seviye sessiz hoparlor hda ac97 akor"},
-    {"Ağ ve İnternet",     RGB(0, 122, 255),   "A", "ag internet ethernet ip dhcp dns mac ping"},
-    {"Klavye",             RGB(142, 142, 147), "K", "klavye turkce ingilizce tekrar kisayol"},
-    {"Fare ve İmleç",      RGB(142, 142, 147), "F", "fare imlec hiz cift tik kaydirma solak"},
-    {"Tarih ve Saat",      RGB(255, 149, 0),   "T", "tarih saat dilim ntp saniye"},
-    {"Kullanıcılar",       RGB(52, 199, 89),   "U", "kullanici hesap parola kilit oturum yonetici"},
-    {"Depolama",           RGB(120, 120, 128), "L", "depolama disk lumfs cow cop kutusu sync"},
-    {"Genel",              RGB(100, 100, 108), "i", "genel sistem islemci bellek aygit hakkinda kapat"},
+    {N_("Görünüm"),            RGB(88, 86, 214),   "G", N_("gorunum tema koyu acik vurgu renk duvar kagidi")},
+    {N_("Ekran"),              RGB(0, 122, 255),   "E", N_("ekran cozunurluk piksel hd gece isigi animasyon")},
+    {N_("Masaüstü ve Dock"),   RGB(52, 170, 220),  "D", N_("masaustu dock simge buyutec widget cpu")},
+    {N_("Bildirimler"),        RGB(255, 59, 48),   "B", N_("bildirim rahatsiz etme uyari")},
+    {N_("Ses"),                RGB(255, 45, 85),   "S", N_("ses seviye sessiz hoparlor hda ac97 akor")},
+    {N_("Ağ ve İnternet"),     RGB(0, 122, 255),   "A", N_("ag internet ethernet ip dhcp dns mac ping")},
+    {N_("Klavye"),             RGB(142, 142, 147), "K", N_("klavye turkce ingilizce tekrar kisayol")},
+    {N_("Fare ve İmleç"),      RGB(142, 142, 147), "F", N_("fare imlec hiz cift tik kaydirma solak")},
+    {N_("Tarih ve Saat"),      RGB(255, 149, 0),   "T", N_("tarih saat dilim ntp saniye")},
+    {N_("Kullanıcılar"),       RGB(52, 199, 89),   "U", N_("kullanici hesap parola kilit oturum yonetici")},
+    {N_("Depolama"),           RGB(120, 120, 128), "L", N_("depolama disk lumfs cow cop kutusu sync")},
+    {N_("Genel"),              RGB(100, 100, 108), "i", N_("genel sistem islemci bellek aygit hakkinda kapat dil")},
 };
 #define NPAGES ((int)(sizeof pages / sizeof pages[0]))
 
@@ -225,10 +225,10 @@ static bool page_matches(int i, const char *q) {
     if (!q[0]) return true;
     char fq[64], fn[64];
     fold_str(q, fq, sizeof fq);
-    fold_str(pages[i].name, fn, sizeof fn);
+    fold_str(_(pages[i].name), fn, sizeof fn);
     size_t ql = strlen(fq);
     for (const char *p = fn; *p; p++) if (!strncmp(p, fq, ql)) return true;
-    for (const char *p = pages[i].kw; *p; p++) if (!strncmp(p, fq, ql)) return true;
+    for (const char *p = _(pages[i].kw); *p; p++) if (!strncmp(p, fq, ql)) return true;
     return false;
 }
 
@@ -320,18 +320,18 @@ static void field(int x, int y, int w, int id, bool secret, const char *placehol
  * Unsplash fotograflari (ucretsiz lisans). Onizlemeler ~/.onbellek'te saklanir,
  * secilen fotograf tam cozunurlukte ~/Resimler/Duvar/<ad>.jpg olarak indirilir. */
 static const struct { const char *id, *file, *name; } online_wp[] = {
-    {"1506744038136-46273834b3fb", "vadi", "Vadi"},
-    {"1470071459604-3b5ec3a7fe05", "bulutlar", "Bulutlar"},
-    {"1501785888041-af3ef285b470", "gol", "Göl"},
-    {"1441974231531-c6227db76b6e", "orman", "Orman"},
-    {"1500530855697-b586d89ba3ee", "kanyon", "Kanyon"},
-    {"1469474968028-56623f02e42e", "sisli", "Sisli Dağlar"},
-    {"1507525428034-b723cf961d3e", "sahil", "Sahil"},
-    {"1472214103451-9374bd1c798e", "cember", "Çember"},
-    {"1519681393784-d120267933ba", "samanyolu", "Samanyolu"},
-    {"1501854140801-50d01698950b", "tepeler", "Yeşil Tepeler"},
-    {"1433086966358-54859d0ed716", "selale", "Şelale"},
-    {"1444080748397-f442aa95c3e5", "yildizlar", "Yıldızlar"},
+    {"1506744038136-46273834b3fb", "vadi", N_("Vadi")},
+    {"1470071459604-3b5ec3a7fe05", "bulutlar", N_("Bulutlar")},
+    {"1501785888041-af3ef285b470", "gol", N_("Göl")},
+    {"1441974231531-c6227db76b6e", "orman", N_("Orman")},
+    {"1500530855697-b586d89ba3ee", "kanyon", N_("Kanyon")},
+    {"1469474968028-56623f02e42e", "sisli", N_("Sisli Dağlar")},
+    {"1507525428034-b723cf961d3e", "sahil", N_("Sahil")},
+    {"1472214103451-9374bd1c798e", "cember", N_("Çember")},
+    {"1519681393784-d120267933ba", "samanyolu", N_("Samanyolu")},
+    {"1501854140801-50d01698950b", "tepeler", N_("Yeşil Tepeler")},
+    {"1433086966358-54859d0ed716", "selale", N_("Şelale")},
+    {"1444080748397-f442aa95c3e5", "yildizlar", N_("Yıldızlar")},
 };
 #define N_ONLINE ((int)(sizeof online_wp / sizeof online_wp[0]))
 static uint32_t *online_th[N_ONLINE];
@@ -373,7 +373,7 @@ static int load_online_thumbs(bool fetch) {
         uint32_t *img = codec_load_image(prev, &inf, 0);
         if (!img && fetch) {
             char url[200], m[96];
-            snprintf(m, sizeof m, "Önizlemeler indiriliyor... (%d/%d)", i + 1, N_ONLINE);
+            snprintf(m, sizeof m, _("Önizlemeler indiriliyor... (%d/%d)"), i + 1, N_ONLINE);
             say(m, UI_DIM);
             draw();
             snprintf(url, sizeof url, "https://images.unsplash.com/photo-%s?w=%d&h=%d&fit=crop&fm=jpg&q=70",
@@ -384,7 +384,7 @@ static int load_online_thumbs(bool fetch) {
                 if (img) write_file(prev, r.body, r.len);
             } else {
                 fails++;
-                snprintf(msg, sizeof msg, "İnternet hatası: %s", r.err[0] ? r.err : "sunucu yanıt vermedi");
+                snprintf(msg, sizeof msg, _("İnternet hatası: %s"), r.err[0] ? r.err : _("sunucu yanıt vermedi"));
                 msg_col = UI_RED;
                 http_free(&r);
                 if (r.err[0] && strstr(r.err, "DNS")) return fails;   /* ag yok: bosuna deneme */
@@ -402,8 +402,8 @@ static void dl_progress(long got, long total, void *ctx) {
     if (got - last < 48 * 1024 && got != total) return;
     last = got;
     char m[96];
-    if (total > 0) snprintf(m, sizeof m, "%s indiriliyor... %%%ld", (const char *)ctx, got * 100 / total);
-    else snprintf(m, sizeof m, "%s indiriliyor... %ld KB", (const char *)ctx, got / 1024);
+    if (total > 0) snprintf(m, sizeof m, _("%s indiriliyor... %%%ld"), (const char *)ctx, got * 100 / total);
+    else snprintf(m, sizeof m, _("%s indiriliyor... %ld KB"), (const char *)ctx, got / 1024);
     say(m, UI_DIM);
     draw();
 }
@@ -424,18 +424,18 @@ static void pick_online(int i) {
         char url[200];
         snprintf(url, sizeof url, "https://images.unsplash.com/photo-%s?w=%d&fm=jpg&q=82", online_wp[i].id, sw);
         struct http_resp r;
-        if (http_get(url, &r, 8 << 20, dl_progress, (void *)online_wp[i].name) < 0 || r.status != 200) {
+        if (http_get(url, &r, 8 << 20, dl_progress, (void *)_(online_wp[i].name)) < 0 || r.status != 200) {
             char m[112];
-            snprintf(m, sizeof m, "İndirilemedi: %s", r.err[0] ? r.err : "sunucu hatası");
+            snprintf(m, sizeof m, _("İndirilemedi: %s"), r.err[0] ? r.err : _("sunucu hatası"));
             say(m, UI_RED);
             http_free(&r);
             return;
         }
         bool ok = write_file(full, r.body, r.len);
         http_free(&r);
-        if (!ok) { say("Dosya kaydedilemedi (disk dolu ya da izin yok).", UI_RED); return; }
+        if (!ok) { say(_("Dosya kaydedilemedi (disk dolu ya da izin yok)."), UI_RED); return; }
     }
-    say("Duvar kâğıdı ayarlandı. Dosya: Resimler/Duvar", UI_GREEN);
+    say(_("Duvar kâğıdı ayarlandı. Dosya: Resimler/Duvar"), UI_GREEN);
     cset("duvarkagidi_resim", full);
 }
 
@@ -484,18 +484,18 @@ static void busy(const char *m) { say(m, UI_DIM); draw(); }
 static void net_test(void) {
     struct lum_netinfo n;
     net_info(&n);
-    if (!n.configured) { say("Ağ bağlı değil: önce DHCP ile adres alınmalı.", UI_RED); return; }
-    busy("Ağ geçidine ping gönderiliyor…");
+    if (!n.configured) { say(_("Ağ bağlı değil: önce DHCP ile adres alınmalı."), UI_RED); return; }
+    busy(_("Ağ geçidine ping gönderiliyor…"));
     long t1 = net_ping(n.gw, 2000);
-    busy("DNS sorgulanıyor (example.com)…");
+    busy(_("DNS sorgulanıyor (example.com)…"));
     uint32_t ip = 0;
     int r = net_resolve("example.com", &ip);
     long t2 = r == 0 ? net_ping(ip, 2000) : -1;
     char b[112];
-    if (t1 < 0) snprintf(b, sizeof b, "Ağ geçidi yanıt vermiyor.");
-    else if (r < 0) snprintf(b, sizeof b, "Ağ geçidi %ld ms; DNS yanıt vermedi.", t1);
-    else if (t2 < 0) snprintf(b, sizeof b, "Ağ geçidi %ld ms, DNS çözümlendi (dış ICMP kapalı olabilir).", t1);
-    else snprintf(b, sizeof b, "İnternet hazır: ağ geçidi %ld ms, example.com %ld ms.", t1, t2);
+    if (t1 < 0) snprintf(b, sizeof b, _("Ağ geçidi yanıt vermiyor."));
+    else if (r < 0) snprintf(b, sizeof b, _("Ağ geçidi %ld ms; DNS yanıt vermedi."), t1);
+    else if (t2 < 0) snprintf(b, sizeof b, _("Ağ geçidi %ld ms, DNS çözümlendi (dış ICMP kapalı olabilir)."), t1);
+    else snprintf(b, sizeof b, _("İnternet hazır: ağ geçidi %ld ms, example.com %ld ms."), t1, t2);
     say(b, t1 >= 0 && r == 0 ? UI_GREEN : UI_RED);
 }
 
@@ -504,14 +504,14 @@ static void apply_resolution(int w, int h) {
     if (r == 0) {
         ui_theme_load();
         char b[96];
-        snprintf(b, sizeof b, "Ekran çözünürlüğü %d × %d olarak canlı uygulandı.", w, h);
+        snprintf(b, sizeof b, _("Ekran çözünürlüğü %d × %d olarak canlı uygulandı."), w, h);
         say(b, UI_GREEN);
     } else if (r == 1) {
         char b[96];
-        snprintf(b, sizeof b, "%d × %d açılış ayarına kaydedildi; yeniden başlatınca etkinleşecek.", w, h);
+        snprintf(b, sizeof b, _("%d × %d açılış ayarına kaydedildi; yeniden başlatınca etkinleşecek."), w, h);
         say(b, UI_ORANGE);
     } else {
-        say("Çözünürlük değiştirilemedi (yönetici yetkisi ya da sürücü sınırı).", UI_RED);
+        say(_("Çözünürlük değiştirilemedi (yönetici yetkisi ya da sürücü sınırı)."), UI_RED);
     }
 }
 
@@ -519,19 +519,19 @@ static void action(int id) {
     switch (id) {
     case B_NOTIFY_TEST: wm_ctl(WMCTL_NOTIFY_TEST, 0); break;
     case B_DHCP:
-        busy("DHCP ile adres isteniyor…");
-        say(net_dhcp() == 0 ? "Ağ adresi başarıyla yenilendi." : "DHCP sunucusu yanıt vermedi.", UI_GREEN);
+        busy(_("DHCP ile adres isteniyor…"));
+        say(net_dhcp() == 0 ? _("Ağ adresi başarıyla yenilendi.") : _("DHCP sunucusu yanıt vermedi."), UI_GREEN);
         break;
     case B_NETTEST: net_test(); break;
     case B_NTP: {
-        busy("Saat sunucusuna bağlanılıyor (pool.ntp.org)…");
+        busy(_("Saat sunucusuna bağlanılıyor (pool.ntp.org)…"));
         long t = net_ntp();
-        say(t > 0 ? "Sistem saati internetten eşitlendi." : "Saat sunucusuna ulaşılamadı.", t > 0 ? UI_GREEN : UI_RED);
+        say(t > 0 ? _("Sistem saati internetten eşitlendi.") : _("Saat sunucusuna ulaşılamadı."), t > 0 ? UI_GREEN : UI_RED);
         break;
     }
     case B_SAVE_HOST:
         if (fields[F_HOST].text[0]) cset("bilgisayar", fields[F_HOST].text);
-        say("Bilgisayar adı güncellendi.", UI_GREEN);
+        say(_("Bilgisayar adı güncellendi."), UI_GREEN);
         focus = -1;
         break;
     case B_SHARE_TOGGLE:
@@ -540,42 +540,42 @@ static void action(int id) {
         int st = (int)wm_ctl_str(WMCTL_SHARING, -1, "", addr, sizeof addr);
         bool turn_on = id == B_SHARE_PW || !(st > 0 && (st & SHARE_ON));
         if (turn_on && !(st > 0 && (st & SHARE_HAS_PW)) && strlen(fields[F_VNC].text) < 4) {
-            say("Önce en az 4 karakterlik bir paylaşım parolası yaz.", UI_RED);
+            say(_("Önce en az 4 karakterlik bir paylaşım parolası yaz."), UI_RED);
             focus = F_VNC;
             break;
         }
         long r = wm_ctl_str(WMCTL_SHARING, turn_on ? 1 : 0, turn_on ? fields[F_VNC].text : "", addr, sizeof addr);
-        if (r == -E_PERM) say("Ekran paylaşımını yalnızca yönetici açabilir.", UI_RED);
-        else if (r == -E_INVAL) say("Parola 4-32 karakter olmalı.", UI_RED);
-        else if (r < 0) say("Ekran paylaşımı ayarlanamadı.", UI_RED);
+        if (r == -E_PERM) say(_("Ekran paylaşımını yalnızca yönetici açabilir."), UI_RED);
+        else if (r == -E_INVAL) say(_("Parola 4-32 karakter olmalı."), UI_RED);
+        else if (r < 0) say(_("Ekran paylaşımı ayarlanamadı."), UI_RED);
         else if (turn_on) {
             char m[112];
-            snprintf(m, sizeof m, "Ekran paylaşımı açık: VNC istemcisiyle %s adresine bağlan.", addr);
+            snprintf(m, sizeof m, _("Ekran paylaşımı açık: VNC istemcisiyle %s adresine bağlan."), addr);
             say(m, UI_GREEN);
-        } else say("Ekran paylaşımı kapatıldı.", UI_GREEN);
+        } else say(_("Ekran paylaşımı kapatıldı."), UI_GREEN);
         fields[F_VNC].text[0] = 0; fields[F_VNC].len = 0;
         break;
     }
     case B_ONLINE_LOAD: {
         online_fetched = true;
         int f = load_online_thumbs(true);
-        if (!f) say("Galeri hazır. Bir fotoğrafa tıkla: indirilir ve duvar kâğıdı olur.", UI_GREEN);
+        if (!f) say(_("Galeri hazır. Bir fotoğrafa tıkla: indirilir ve duvar kâğıdı olur."), UI_GREEN);
         break;
     }
     case B_WP_PATTERN:
         cset("duvarkagidi_resim", "");
-        say("Çizilen desen duvar kâğıdına dönüldü.", UI_GREEN);
+        say(_("Çizilen desen duvar kâğıdına dönüldü."), UI_GREEN);
         break;
     case B_SAVE_PW: {
         char spec[128];
         snprintf(spec, sizeof spec, "%s:%s:%s", sess_user, fields[F_OLD].text, fields[F_PASS].text);
         long r = wm_ctl_str(WMCTL_USER_PASSWD, 0, spec, 0, 0);
-        if (r < 0) { say("Parola değiştirilemedi: mevcut parola yanlış.", UI_RED); break; }
+        if (r < 0) { say(_("Parola değiştirilemedi: mevcut parola yanlış."), UI_RED); break; }
         fields[F_OLD].text[0] = '\0'; fields[F_OLD].len = 0;
 #ifdef LUM_LINUX
-        say(fields[F_PASS].text[0] ? "Parola kaydedildi (/etc/shadow, SHA-512)." : "Parola kaldırıldı.", UI_GREEN);
+        say(fields[F_PASS].text[0] ? _("Parola kaydedildi (/etc/shadow, SHA-512).") : _("Parola kaldırıldı."), UI_GREEN);
 #else
-        say(fields[F_PASS].text[0] ? "Parola SHA-256 ile şifrelenerek kaydedildi." : "Parola kaldırıldı.", UI_GREEN);
+        say(fields[F_PASS].text[0] ? _("Parola SHA-256 ile şifrelenerek kaydedildi.") : _("Parola kaldırıldı."), UI_GREEN);
 #endif
         fields[F_PASS].text[0] = '\0'; fields[F_PASS].len = 0;
         focus = -1;
@@ -584,9 +584,9 @@ static void action(int id) {
     case B_CLEAR_PW: {
         char spec[64];
         snprintf(spec, sizeof spec, "%s:%s:", sess_user, fields[F_OLD].text);
-        if (wm_ctl_str(WMCTL_USER_PASSWD, 0, spec, 0, 0) < 0) { say("Parola kaldırılamadı: mevcut parola yanlış.", UI_RED); break; }
+        if (wm_ctl_str(WMCTL_USER_PASSWD, 0, spec, 0, 0) < 0) { say(_("Parola kaldırılamadı: mevcut parola yanlış."), UI_RED); break; }
         fields[F_OLD].text[0] = '\0'; fields[F_OLD].len = 0;
-        say("Parola kaldırıldı: giriş için Enter yeterli.", UI_GREEN);
+        say(_("Parola kaldırıldı: giriş için Enter yeterli."), UI_GREEN);
         break;
     }
     case B_TOGGLE_ADMIN: new_admin = !new_admin; break;
@@ -596,33 +596,33 @@ static void action(int id) {
         long r = wm_ctl_str(WMCTL_AUTH, 0, spec, 0, 0);
         memset(spec, 0, sizeof spec);
         fields[F_AUTH_PW].text[0] = '\0'; fields[F_AUTH_PW].len = 0;
-        if (r == -E_AGAIN) { say("Çok hızlı deneme: birkaç saniye bekle.", UI_RED); break; }
-        if (r < 0) { say("Yönetici adı ya da parolası yanlış (yönetici: sudo grubundaki bir hesap).", UI_RED); break; }
+        if (r == -E_AGAIN) { say(_("Çok hızlı deneme: birkaç saniye bekle."), UI_RED); break; }
+        if (r < 0) { say(_("Yönetici adı ya da parolası yanlış (yönetici: sudo grubundaki bir hesap)."), UI_RED); break; }
         reload_account_list();
-        say("Kilit açıldı: 5 dakika boyunca yönetici ayarlarını değiştirebilirsin.", UI_GREEN);
+        say(_("Kilit açıldı: 5 dakika boyunca yönetici ayarlarını değiştirebilirsin."), UI_GREEN);
         focus = -1;
         break;
     }
     case B_ROOT_SET: {
-        if (strlen(fields[F_ROOT_PW].text) < 4) { say("root parolası en az 4 karakter olmalı.", UI_RED); break; }
+        if (strlen(fields[F_ROOT_PW].text) < 4) { say(_("root parolası en az 4 karakter olmalı."), UI_RED); break; }
         char spec[96];
         snprintf(spec, sizeof spec, "root::%s", fields[F_ROOT_PW].text);
         long r = wm_ctl_str(WMCTL_USER_PASSWD, 0, spec, 0, 0);
         memset(spec, 0, sizeof spec);
         fields[F_ROOT_PW].text[0] = '\0'; fields[F_ROOT_PW].len = 0;
-        if (r < 0) { say("root parolası ayarlanamadı (yönetici izni gerekir).", UI_RED); break; }
+        if (r < 0) { say(_("root parolası ayarlanamadı (yönetici izni gerekir)."), UI_RED); break; }
         reload_account_list();
-        say("root hesabı etkin: giriş ekranında 'Diğer Kullanıcı' ile ya da 'su' ile kullanılabilir.", UI_GREEN);
+        say(_("root hesabı etkin: giriş ekranında 'Diğer Kullanıcı' ile ya da 'su' ile kullanılabilir."), UI_GREEN);
         focus = -1;
         break;
     }
     case B_ROOT_LOCK:
-        if (wm_ctl_str(WMCTL_USER_LOCK, 0, "root", 0, 0) < 0) { say("root kilitlenemedi (yönetici izni gerekir).", UI_RED); break; }
+        if (wm_ctl_str(WMCTL_USER_LOCK, 0, "root", 0, 0) < 0) { say(_("root kilitlenemedi (yönetici izni gerekir)."), UI_RED); break; }
         reload_account_list();
-        say("root hesabı devre dışı. Yönetici işleri için sudo kullan.", UI_GREEN);
+        say(_("root hesabı devre dışı. Yönetici işleri için sudo kullan."), UI_GREEN);
         break;
     case B_ADD_USER: {
-        if (!fields[F_NEW_ID].text[0]) { say("Kullanıcı adı boş olamaz (küçük harf/rakam).", UI_RED); break; }
+        if (!fields[F_NEW_ID].text[0]) { say(_("Kullanıcı adı boş olamaz (küçük harf/rakam)."), UI_RED); break; }
         char spec[160];
         snprintf(spec, sizeof spec, "%s:%s:%s:%d",
                  fields[F_NEW_ID].text,
@@ -631,13 +631,13 @@ static void action(int id) {
                  new_admin ? 1 : 0);
         long uid = wm_ctl_str(WMCTL_USER_ADD, 0, spec, 0, 0);
         if (uid < 0) {
-            say(uid == -E_EXIST ? "Bu kullanıcı adı zaten var." :
-                uid == -E_PERM ? "Kullanıcı eklemek için yönetici yetkisi gerekir." :
-                "Geçersiz kullanıcı adı (küçük harfle başlamalı; a-z, 0-9, - ve _).", UI_RED);
+            say(uid == -E_EXIST ? _("Bu kullanıcı adı zaten var.") :
+                uid == -E_PERM ? _("Kullanıcı eklemek için yönetici yetkisi gerekir.") :
+                _("Geçersiz kullanıcı adı (küçük harfle başlamalı; a-z, 0-9, - ve _)."), UI_RED);
             break;
         }
         char b[96];
-        snprintf(b, sizeof b, "'%s' hesabı (UID %ld) ve ev dizini oluşturuldu.", fields[F_NEW_ID].text, uid);
+        snprintf(b, sizeof b, _("'%s' hesabı (UID %ld) ve ev dizini oluşturuldu."), fields[F_NEW_ID].text, uid);
         say(b, UI_GREEN);
         fields[F_NEW_ID].text[0] = fields[F_NEW_NM].text[0] = fields[F_NEW_PW].text[0] = '\0';
         fields[F_NEW_ID].len = fields[F_NEW_NM].len = fields[F_NEW_PW].len = 0;
@@ -649,7 +649,7 @@ static void action(int id) {
     case B_LOGOUT: wm_ctl(WMCTL_LOGOUT, 0); break;
     case B_SYNC_FS:
         sync();
-        say("LumFS önbelleği ve referans tabloları diske yazıldı.", UI_GREEN);
+        say(_("LumFS önbelleği ve referans tabloları diske yazıldı."), UI_GREEN);
         break;
     case B_EMPTY_TRASH: {
         struct lum_dirent e;
@@ -662,7 +662,7 @@ static void action(int id) {
         }
         sync();
         char b[64];
-        snprintf(b, sizeof b, "Çöp Kutusu boşaltıldı (%d öğe).", n);
+        snprintf(b, sizeof b, _("Çöp Kutusu boşaltıldı (%d öğe)."), n);
         say(b, UI_GREEN);
         break;
     }
@@ -675,8 +675,8 @@ static void action(int id) {
 /* ------------------------------------------------------------ sayfa icerikleri */
 static int page_appearance(int y) {
     build_thumbs();
-    section(&y, "Görünüm Modu");
-    static const char *tn[2] = {"Açık Mod", "Koyu Mod"};
+    section(&y, _("Görünüm Modu"));
+    static const char *tn[2] = {N_("Açık Mod"), N_("Koyu Mod")};
     int wp = g("duvarkagidi") % WALLPAPER_COUNT;
     for (int i = 0; i < 2; i++) {
         rect_t r = rect_make(CX + i * 168, y, 148, 88);
@@ -691,16 +691,16 @@ static int page_appearance(int y) {
         gfx_round(c, r.x + 34, r.y + 39, 46, 6, 3, UI_ACCENT);
         gfx_round(c, r.x + 34, r.y + 50, 74, 5, 2, i ? RGB(92, 92, 100) : RGB(210, 210, 216));
         gfx_round(c, r.x + 34, r.y + 60, 58, 5, 2, i ? RGB(92, 92, 100) : RGB(210, 210, 216));
-        gfx_text_bold(c, r.x + (r.w - gfx_text_width(tn[i])) / 2, r.y + r.h + 8, tn[i], sel ? UI_ACCENT : UI_TEXT);
+        gfx_text_bold(c, r.x + (r.w - gfx_text_width(_(tn[i]))) / 2, r.y + r.h + 8, _(tn[i]), sel ? UI_ACCENT : UI_TEXT);
         reg(rect_make(r.x, r.y, r.w, r.h + 26), K_PICK, "tema", i, 0);
     }
     y += 126;
 
-    section(&y, "Vurgu Rengi");
+    section(&y, _("Vurgu Rengi"));
     ui_card(c, rect_make(CX, y, CW, 48));
     static const uint32_t ac[8] = {RGB(0, 122, 255), RGB(175, 82, 222), RGB(255, 45, 85), RGB(255, 59, 48),
                                    RGB(255, 149, 0), RGB(255, 204, 0), RGB(40, 205, 65), RGB(142, 142, 147)};
-    static const char *an[8] = {"Mavi", "Mor", "Pembe", "Kırmızı", "Turuncu", "Sarı", "Yeşil", "Grafit"};
+    static const char *an[8] = {N_("Mavi"), N_("Mor"), N_("Pembe"), N_("Kırmızı"), N_("Turuncu"), N_("Sarı"), N_("Yeşil"), N_("Grafit")};
     int cur = g("vurgu") & 7;
     for (int i = 0; i < 8; i++) {
         int cx = CX + 26 + i * 38, cy = y + 24;
@@ -710,11 +710,11 @@ static int page_appearance(int y) {
         if (i == cur) gfx_circle(c, cx, cy, 4, RGB(255, 255, 255));
         reg(rect_make(cx - 15, cy - 15, 30, 30), K_PICK, "vurgu", i, 0);
     }
-    gfx_text_bold(c, CX + CW - 18 - gfx_text_width(an[cur]), y + 16, an[cur], UI_ACCENT);
+    gfx_text_bold(c, CX + CW - 18 - gfx_text_width(_(an[cur])), y + 16, _(an[cur]), UI_ACCENT);
     y += 64;
 
     const char *cur_img = cget("duvarkagidi_resim", "");
-    section(&y, "Masaüstü Duvar Kâğıdı (6 Sahne)");
+    section(&y, _("Masaüstü Duvar Kâğıdı (6 Sahne)"));
     int cols = CW >= 430 ? 3 : 2;
     int gap = (CW - cols * TH_W) / (cols > 1 ? cols - 1 : 1);
     if (gap > 26) gap = 26;
@@ -734,14 +734,14 @@ static int page_appearance(int y) {
 
     /* ---- internetten fotograf duvar kagitlari */
     if (!online_cache_checked) { online_cache_checked = true; load_online_thumbs(false); }
-    section(&y, "Fotoğraf Duvar Kâğıtları (İnternet)");
+    section(&y, _("Fotoğraf Duvar Kâğıtları (İnternet)"));
     int have = 0;
     for (int i = 0; i < N_ONLINE; i++) if (online_th[i]) have++;
     if (have < N_ONLINE && !online_fetched) {
         ui_card(c, rect_make(CX, y, CW, 56));
-        gfx_text(c, CX + 14, y + 9, "Unsplash'tan 12 doğa fotoğrafı (HTTPS).", UI_TEXT);
-        gfx_text(c, CX + 14, y + 29, "Seçtiğin fotoğraf Resimler/Duvar'a iner.", UI_DIM);
-        button(CX + CW - 150, y + 13, 136, "Galeriyi Yükle", B_ONLINE_LOAD, true);
+        gfx_text(c, CX + 14, y + 9, _("Unsplash'tan 12 doğa fotoğrafı (HTTPS)."), UI_TEXT);
+        gfx_text(c, CX + 14, y + 29, _("Seçtiğin fotoğraf Resimler/Duvar'a iner."), UI_DIM);
+        button(CX + CW - 150, y + 13, 136, _("Galeriyi Yükle"), B_ONLINE_LOAD, true);
         y += 70;
     }
     char full[LUM_PATH_MAX];
@@ -765,7 +765,7 @@ static int page_appearance(int y) {
             gfx_fill(c, r.x + r.w - 17, r.y + 15, 4, 2, RGB(255, 255, 255));
             gfx_fill(c, r.x + r.w - 20, r.y + 18, 10, 1, RGB(255, 255, 255));
         }
-        const char *n = online_wp[i].name;
+        const char *n = _(online_wp[i].name);
         gfx_text(c, r.x + (r.w - gfx_text_width(n)) / 2, r.y + r.h + 5, n, sel ? UI_ACCENT : UI_TEXT);
         reg(rect_make(r.x, r.y, r.w, r.h + 24), K_ONLINE, 0, i, 0);
     }
@@ -774,9 +774,9 @@ static int page_appearance(int y) {
         ui_card(c, rect_make(CX, y, CW, 44));
         char lbl[128];
         const char *b = strrchr(cur_img, '/');
-        snprintf(lbl, sizeof lbl, "Fotoğraf: %s", b ? b + 1 : cur_img);
+        snprintf(lbl, sizeof lbl, _("Fotoğraf: %s"), b ? b + 1 : cur_img);
         ui_text_clip(c, CX + 14, y + 13, CW - 190, lbl, UI_TEXT);
-        button(CX + CW - 150, y + 7, 136, "Desene Dön", B_WP_PATTERN, false);
+        button(CX + CW - 150, y + 7, 136, _("Desene Dön"), B_WP_PATTERN, false);
         y += 54;
     }
     return y + 10;
@@ -788,21 +788,21 @@ static int page_display(int y) {
     gui_info(&gi);
     bool has_fb = fb_info(&fbi) == 0;
 
-    section(&y, "Aktif Ekran Bağdaştırıcısı");
+    section(&y, _("Aktif Ekran Bağdaştırıcısı"));
     ui_card(c, rect_make(CX, y, CW, 62));
     gfx_round(c, CX + 16, y + 13, 52, 36, 6, UI_ACCENT);
     gfx_round(c, CX + 19, y + 16, 46, 26, 4, UI_PANEL);
     gfx_fill(c, CX + 34, y + 49, 16, 3, UI_DIM);
     char b[96];
-    snprintf(b, sizeof b, "%d × %d  •  %d-bit  (%s)", gi.width, gi.height, gi.bpp, gi.driver);
+    snprintf(b, sizeof b, _("%d × %d  •  %d-bit  (%s)"), gi.width, gi.height, gi.bpp, gi.driver);
     gfx_text_bold(c, CX + 82, y + 13, b, UI_TEXT);
     gfx_text(c, CX + 82, y + 34,
-             (has_fb && fbi.can_switch) ? "Canlı çözünürlük geçişi — tıkladığın anda uygulanır ve kaydedilir."
-                                        : "Sabit ekran modu (VESA/EFI) — seçim bir sonraki açılışta uygulanır.",
+             (has_fb && fbi.can_switch) ? _("Canlı çözünürlük geçişi — tıkladığın anda uygulanır ve kaydedilir.")
+                                        : _("Sabit ekran modu (VESA/EFI) — seçim bir sonraki açılışta uygulanır."),
              (has_fb && fbi.can_switch) ? UI_GREEN : UI_DIM);
     y += 78;
 
-    section(&y, "Ekran Çözünürlüğü Seç");
+    section(&y, _("Ekran Çözünürlüğü Seç"));
     /* ekranin destekledigi modlar (Linux DRM: monitorun EDID listesi); yoksa yaygin boyutlar */
     static const struct { int w, h; } presets[] = {
         {1024, 768}, {1280, 720}, {1280, 800}, {1366, 768}, {1440, 900}, {1600, 900}, {1920, 1080}, {1920, 1200},
@@ -832,7 +832,7 @@ static int page_display(int y) {
             if (dd < 0) dd = -dd;
             if (dd < bestd) { bestd = dd; best = k; }
         }
-        snprintf(tag, sizeof tag, "%s%d:%d", (has_fb && i == 0 && !strcmp(fbi.driver, "DRM/KMS")) ? "Önerilen • " : "",
+        snprintf(tag, sizeof tag, "%s%d:%d", (has_fb && i == 0 && !strcmp(fbi.driver, "DRM/KMS")) ? _("Önerilen • ") : "",
                  ar[best].a, ar[best].b);
         gfx_text_bold(c, r.x + (r.w - gfx_text_width(res)) / 2, r.y + 10, res, cur ? UI_ACCENT : UI_TEXT);
         gfx_text(c, r.x + (r.w - gfx_text_width(tag)) / 2, r.y + 30, tag, UI_DIM);
@@ -841,35 +841,35 @@ static int page_display(int y) {
     int rrows = (nres + cols - 1) / cols;
     y += rrows * (bh + 10) + 14;
 
-    section(&y, "Gece Işığı ve Hareket");
+    section(&y, _("Gece Işığı ve Hareket"));
     card(y, 3);
-    row_toggle(y, "Gece Işığı", "Mavi ışığı azaltıp ekranı sıcak kehribar tonuna kaydırır.", "gece");
-    row_slider_unit(y + ROW, "Renk sıcaklığı", "gece_sicaklik", 10, 100, "%");
-    row_toggle(y + 2 * ROW, "Pencere Animasyonları", "60 FPS açılma, küçülme ve ekran geçiş efektleri.", "animasyon");
+    row_toggle(y, _("Gece Işığı"), _("Mavi ışığı azaltıp ekranı sıcak kehribar tonuna kaydırır."), "gece");
+    row_slider_unit(y + ROW, _("Renk sıcaklığı"), "gece_sicaklik", 10, 100, "%");
+    row_toggle(y + 2 * ROW, _("Pencere Animasyonları"), _("60 FPS açılma, küçülme ve ekran geçiş efektleri."), "animasyon");
     return y + 3 * ROW + 16;
 }
 
 static int page_dock(int y) {
-    section(&y, "Dock Davranışı");
+    section(&y, _("Dock Davranışı"));
     card(y, 2);
-    row_slider_unit(y, "Simge boyutu", "dock_boyut", 36, 64, " px");
-    row_toggle(y + ROW, "İmleç Büyütmesi", "Fare yaklaştığında Dock simgeleri yumuşakça büyür.", "dock_buyutec");
+    row_slider_unit(y, _("Simge boyutu"), "dock_boyut", 36, 64, " px");
+    row_toggle(y + ROW, _("İmleç Büyütmesi"), _("Fare yaklaştığında Dock simgeleri yumuşakça büyür."), "dock_buyutec");
     y += 2 * ROW + 20;
-    section(&y, "Masaüstü ve Menü Çubuğu");
+    section(&y, _("Masaüstü ve Menü Çubuğu"));
     card(y, 2);
-    row_toggle(y, "Masaüstü Widget'ları", "Analog saat, aylık takvim ve canlı sistem izleme kartları.", "widget");
-    row_toggle(y + ROW, "Menü çubuğunda CPU grafiği", "Sağ üstte son 20 saniyenin işlemci yükünü gösterir.", "menu_cpu");
+    row_toggle(y, _("Masaüstü Widget'ları"), _("Analog saat, aylık takvim ve canlı sistem izleme kartları."), "widget");
+    row_toggle(y + ROW, _("Menü çubuğunda CPU grafiği"), _("Sağ üstte son 20 saniyenin işlemci yükünü gösterir."), "menu_cpu");
     return y + 2 * ROW + 16;
 }
 
 static int page_notify(int y) {
-    section(&y, "Bildirim Merkezi");
+    section(&y, _("Bildirim Merkezi"));
     card(y, 3);
-    row_toggle(y, "Bildirimlere izin ver", "Sağ üstten kayarak gelen sistem ve uygulama kartları.", "bildirim");
-    row_toggle(y + ROW, "Rahatsız Etme", "Açıkken hiçbir görsel bildirim ya da uyarı sesi çalmaz.", "rahatsiz_etme");
-    row_toggle(y + 2 * ROW, "Bildirim sesi çal", "Seçili uyarı tonunu bildirim geldiğinde oynatır.", "bildirim_sesi");
+    row_toggle(y, _("Bildirimlere izin ver"), _("Sağ üstten kayarak gelen sistem ve uygulama kartları."), "bildirim");
+    row_toggle(y + ROW, _("Rahatsız Etme"), _("Açıkken hiçbir görsel bildirim ya da uyarı sesi çalmaz."), "rahatsiz_etme");
+    row_toggle(y + 2 * ROW, _("Bildirim sesi çal"), _("Seçili uyarı tonunu bildirim geldiğinde oynatır."), "bildirim_sesi");
     y += 3 * ROW + 16;
-    button(CX, y, 230, "Deneme Bildirimi Gönder", B_NOTIFY_TEST, true);
+    button(CX, y, 230, _("Deneme Bildirimi Gönder"), B_NOTIFY_TEST, true);
     return y + 46;
 }
 
@@ -877,20 +877,20 @@ static int page_sound(int y) {
     struct lum_soundinfo si;
     memset(&si, 0, sizeof si);
     sound_info(&si);
-    section(&y, "Ses Çıkışı");
+    section(&y, _("Ses Çıkışı"));
     card(y, 3);
-    row_value(y, "Ses Denetleyicisi", si.present ? si.device : "Ses aygıtı bulunamadı");
-    row_slider_unit(y + ROW, "Ana ses seviyesi", "ses", 0, 100, "%");
-    row_toggle(y + 2 * ROW, "Tüm sesleri sustur", 0, "sessiz");
+    row_value(y, _("Ses Denetleyicisi"), si.present ? si.device : _("Ses aygıtı bulunamadı"));
+    row_slider_unit(y + ROW, _("Ana ses seviyesi"), "ses", 0, 100, "%");
+    row_toggle(y + 2 * ROW, _("Tüm sesleri sustur"), 0, "sessiz");
     y += 3 * ROW + 20;
-    section(&y, "Uyarı Tonu (Dinlemek için tıkla)");
-    static const char *an[4] = {"Bildirim", "Cam Tınısı", "Pıt", "Hata Sesi"};
+    section(&y, _("Uyarı Tonu (Dinlemek için tıkla)"));
+    static const char *an[4] = {N_("Bildirim"), N_("Cam Tınısı"), N_("Pıt"), N_("Hata Sesi")};
     static const int av[4] = {SOUND_NOTIFY, SOUND_GLASS, SOUND_POP, SOUND_ERROR};
     card(y, 4);
     for (int i = 0; i < 4; i++) {
         int yy = y + i * ROW;
         bool sel = g("uyari_sesi") == av[i];
-        gfx_text(c, CX + 44, yy + (ROW - FONT_H) / 2, an[i], UI_TEXT);
+        gfx_text(c, CX + 44, yy + (ROW - FONT_H) / 2, _(an[i]), UI_TEXT);
         if (sel) {
             gfx_circle(c, CX + 24, yy + ROW / 2, 7, UI_ACCENT);
             gfx_circle(c, CX + 24, yy + ROW / 2, 3, RGB(255, 255, 255));
@@ -902,8 +902,8 @@ static int page_sound(int y) {
     }
     y += 4 * ROW + 20;
     card(y, 1);
-    row_toggle(y, "Oturum açılış akoru", "Masaüstüne giriş yapıldığında başlangıç müziği çalar.", "acilis_sesi");
-    button(CX + CW - 170, y + 7, 96, "Dinle", B_PLAY_STARTUP, false);
+    row_toggle(y, _("Oturum açılış akoru"), _("Masaüstüne giriş yapıldığında başlangıç müziği çalar."), "acilis_sesi");
+    button(CX + CW - 170, y + 7, 96, _("Dinle"), B_PLAY_STARTUP, false);
     return y + ROW + 20;
 }
 
@@ -912,99 +912,99 @@ static int page_network(int y) {
     memset(&n, 0, sizeof n);
     net_info(&n);
     char b[80], a[16];
-    section(&y, "Ağ Durumu");
+    section(&y, _("Ağ Durumu"));
     ui_card(c, rect_make(CX, y, CW, 64));
     uint32_t dot = !n.present ? UI_DIM : !n.link ? UI_RED : n.configured ? UI_GREEN : UI_ORANGE;
     gfx_circle(c, CX + 26, y + 32, 8, dot);
-    gfx_text_bold(c, CX + 46, y + 13, n.present ? n.driver : "Ağ kartı algılanmadı", UI_TEXT);
-    gfx_text(c, CX + 46, y + 34, !n.present ? "Desteklenen donanım: Intel e1000 Gigabit Ethernet" : !n.link ? "Kablo takılı değil"
-                                 : n.configured ? "Bağlı — IPv4 / TCP / DNS / NTP etkin" : "DHCP adresi bekleniyor", UI_DIM);
+    gfx_text_bold(c, CX + 46, y + 13, n.present ? n.driver : _("Ağ kartı algılanmadı"), UI_TEXT);
+    gfx_text(c, CX + 46, y + 34, !n.present ? _("Desteklenen donanım: Intel e1000 Gigabit Ethernet") : !n.link ? _("Kablo takılı değil")
+                                 : n.configured ? _("Bağlı — IPv4 / TCP / DNS / NTP etkin") : _("DHCP adresi bekleniyor"), UI_DIM);
     y += 78;
     if (!n.present) return y;
     card(y, 6);
-    ip_to_str(n.ip, a);   row_value(y,           "IPv4 Adresi", n.configured ? a : "-");
-    ip_to_str(n.mask, a); row_value(y + ROW,     "Alt Ağ Maskesi", n.configured ? a : "-");
-    ip_to_str(n.gw, a);   row_value(y + 2 * ROW, "Varsayılan Ağ Geçidi", n.configured ? a : "-");
-    ip_to_str(n.dns, a);  row_value(y + 3 * ROW, "DNS Sunucusu", n.configured ? a : "-");
+    ip_to_str(n.ip, a);   row_value(y,           _("IPv4 Adresi"), n.configured ? a : "-");
+    ip_to_str(n.mask, a); row_value(y + ROW,     _("Alt Ağ Maskesi"), n.configured ? a : "-");
+    ip_to_str(n.gw, a);   row_value(y + 2 * ROW, _("Varsayılan Ağ Geçidi"), n.configured ? a : "-");
+    ip_to_str(n.dns, a);  row_value(y + 3 * ROW, _("DNS Sunucusu"), n.configured ? a : "-");
     snprintf(b, sizeof b, "%02x:%02x:%02x:%02x:%02x:%02x", n.mac[0], n.mac[1], n.mac[2], n.mac[3], n.mac[4], n.mac[5]);
-    row_value(y + 4 * ROW, "MAC Adresi", b);
+    row_value(y + 4 * ROW, _("MAC Adresi"), b);
     char rx[16], tx[16];
     format_size(n.rx_bytes, rx, sizeof rx);
     format_size(n.tx_bytes, tx, sizeof tx);
-    snprintf(b, sizeof b, "↓ %s (%lu pkt)   ↑ %s (%lu pkt)", rx, n.rx_packets, tx, n.tx_packets);
-    row_value(y + 5 * ROW, "Veri Trafiği", b);
+    snprintf(b, sizeof b, _("↓ %s (%lu pkt)   ↑ %s (%lu pkt)"), rx, n.rx_packets, tx, n.tx_packets);
+    row_value(y + 5 * ROW, _("Veri Trafiği"), b);
     y += 6 * ROW + 16;
-    button(CX, y, 160, "DHCP Yenile", B_DHCP, false);
-    button(CX + 172, y, 196, "Bağlantıyı Test Et", B_NETTEST, true);
+    button(CX, y, 160, _("DHCP Yenile"), B_DHCP, false);
+    button(CX + 172, y, 196, _("Bağlantıyı Test Et"), B_NETTEST, true);
     y += 46;
 
     /* ---- ekran paylasimi (VNC sunucusu) */
     char addr[128];
     int st = (int)wm_ctl_str(WMCTL_SHARING, -1, "", addr, sizeof addr);
     if (st < 0) st = 0;
-    section(&y, "Ekran Paylaşımı (VNC)");
+    section(&y, _("Ekran Paylaşımı (VNC)"));
     card(y, 3);
-    row_label(y, "Ekran Paylaşımı", "Bu ekranı ağdaki başka bir bilgisayardan gör ve yönet");
+    row_label(y, _("Ekran Paylaşımı"), _("Bu ekranı ağdaki başka bir bilgisayardan gör ve yönet"));
     rect_t sw = ui_switch_rect(CX + CW - 58, y + 10);
     ui_switch(c, sw.x, sw.y, (st & SHARE_ON) != 0);
     reg(sw, K_BUTTON, 0, B_SHARE_TOGGLE, 0);
     char v[160];
-    if (st & SHARE_ON) snprintf(v, sizeof v, "%s%s", addr, st & SHARE_RUNNING ? "" : " (başlatılıyor)");
-    else snprintf(v, sizeof v, "kapalı");
-    row_value(y + ROW, "Bağlantı adresi", v);
-    row_value(y + 2 * ROW, "Paylaşım parolası", st & SHARE_HAS_PW ? "belirlendi" : "yok");
+    if (st & SHARE_ON) snprintf(v, sizeof v, "%s%s", addr, st & SHARE_RUNNING ? "" : _(" (başlatılıyor)"));
+    else snprintf(v, sizeof v, _("kapalı"));
+    row_value(y + ROW, _("Bağlantı adresi"), v);
+    row_value(y + 2 * ROW, _("Paylaşım parolası"), st & SHARE_HAS_PW ? "belirlendi" : "yok");
     y += 3 * ROW + 12;
-    field(CX, y, 220, F_VNC, true, st & SHARE_HAS_PW ? "Yeni paylaşım parolası" : "Paylaşım parolası");
-    button(CX + 232, y, 150, (st & SHARE_ON) ? "Parolayı Değiştir" : "Kaydet ve Aç", B_SHARE_PW, true);
+    field(CX, y, 220, F_VNC, true, st & SHARE_HAS_PW ? _("Yeni paylaşım parolası") : _("Paylaşım parolası"));
+    button(CX + 232, y, 150, (st & SHARE_ON) ? _("Parolayı Değiştir") : _("Kaydet ve Aç"), B_SHARE_PW, true);
     y += 40;
-    gfx_text(c, CX, y, "VNC görüntüyü şifrelemez: yalnızca güvendiğin yerel ağda kullan.", UI_DIM);
-    gfx_text(c, CX, y + 20, "İstemci: RealVNC, TigerVNC, macOS Ekran Paylaşma (vnc://adres).", UI_DIM);
+    gfx_text(c, CX, y, _("VNC görüntüyü şifrelemez: yalnızca güvendiğin yerel ağda kullan."), UI_DIM);
+    gfx_text(c, CX, y + 20, _("İstemci: RealVNC, TigerVNC, macOS Ekran Paylaşma (vnc://adres)."), UI_DIM);
     return y + 50;
 }
 
 static int page_keyboard(int y) {
-    section(&y, "Klavye Düzeni ve Tekrar Hızı");
+    section(&y, _("Klavye Düzeni ve Tekrar Hızı"));
     card(y, 3);
-    static const char *ln[2] = {"Türkçe Q", "İngilizce (ABD)"};
+    static const char *ln[2] = {N_("Türkçe Q"), N_("İngilizce (ABD)")};
     static const int lv[2] = {0, 1};
-    row_seg(y, "Tuş Düzeni", "klavye_us", ln, lv, 2, 260);
-    row_slider_unit(y + ROW, "Tekrar gecikmesi", "tekrar_gecikme", 250, 1000, " ms");
-    row_slider_unit(y + 2 * ROW, "Tekrar hızı", "tekrar_hiz", 2, 30, "/sn");
+    row_seg(y, _("Tuş Düzeni"), "klavye_us", ln, lv, 2, 260);
+    row_slider_unit(y + ROW, _("Tekrar gecikmesi"), "tekrar_gecikme", 250, 1000, " ms");
+    row_slider_unit(y + 2 * ROW, _("Tekrar hızı"), "tekrar_hiz", 2, 30, "/sn");
     y += 3 * ROW + 16;
-    gfx_text(c, CX + 4, y + 7, "Canlı deneme:", UI_DIM);
-    field(CX + 126, y, CW - 126, F_KBD, false, "Yazın ya da Ctrl+C / Ctrl+V deneyin…");
+    gfx_text(c, CX + 4, y + 7, _("Canlı deneme:"), UI_DIM);
+    field(CX + 126, y, CW - 126, F_KBD, false, _("Yazın ya da Ctrl+C / Ctrl+V deneyin…"));
     y += 48;
-    section(&y, "Sistem Kısayolları");
+    section(&y, _("Sistem Kısayolları"));
     static const char *k[][2] = {
-        {"Alt + Boşluk", "Spotlight uygulama arama"},
-        {"Alt + Tab", "Açık pencereler arasında geçiş"},
-        {"Alt + Q / Alt + M", "Aktif pencereyi kapat / küçült"},
-        {"Ctrl + C / V / X", "Sistem panosu kopyala / yapıştır / kes"},
-        {"Yukarı / Aşağı / Tab", "Kabukta geçmiş ve otomatik tamamlama"},
+        {N_("Alt + Boşluk"), N_("Spotlight uygulama arama")},
+        {N_("Alt + Tab"), N_("Açık pencereler arasında geçiş")},
+        {N_("Alt + Q / Alt + M"), N_("Aktif pencereyi kapat / küçült")},
+        {N_("Ctrl + C / V / X"), N_("Sistem panosu kopyala / yapıştır / kes")},
+        {N_("Yukarı / Aşağı / Tab"), N_("Kabukta geçmiş ve otomatik tamamlama")},
     };
     card(y, 5);
-    for (int i = 0; i < 5; i++) row_value(y + i * ROW, k[i][1], k[i][0]);
+    for (int i = 0; i < 5; i++) row_value(y + i * ROW, _(k[i][1]), _(k[i][0]));
     return y + 5 * ROW + 16;
 }
 
 static int page_mouse(int y) {
-    section(&y, "Fare ve Dokunmatik Yüzey");
+    section(&y, _("Fare ve Dokunmatik Yüzey"));
     card(y, 4);
-    row_slider_unit(y, "İmleç hızı", "fare_hiz", 0, 4, "x");
-    row_slider_unit(y + ROW, "Çift tıklama eşiği", "cift_tik", 200, 900, " ms");
-    row_toggle(y + 2 * ROW, "Doğal kaydırma", "İçerik tekerlek hareketiyle ters/doğal yönde kayar.", "dogal_kaydirma");
-    row_toggle(y + 3 * ROW, "Sol el kipi", "Birincil ve ikincil fare tuşlarının yerini değiştirir.", "solak");
+    row_slider_unit(y, _("İmleç hızı"), "fare_hiz", 0, 4, "x");
+    row_slider_unit(y + ROW, _("Çift tıklama eşiği"), "cift_tik", 200, 900, " ms");
+    row_toggle(y + 2 * ROW, _("Doğal kaydırma"), _("İçerik tekerlek hareketiyle ters/doğal yönde kayar."), "dogal_kaydirma");
+    row_toggle(y + 3 * ROW, _("Sol el kipi"), _("Birincil ve ikincil fare tuşlarının yerini değiştirir."), "solak");
     y += 4 * ROW + 20;
 
-    section(&y, "Çift Tıklama Test Alanı");
+    section(&y, _("Çift Tıklama Test Alanı"));
     rect_t box = rect_make(CX, y, CW, 56);
     ui_card(c, box);
     gfx_round(c, CX + 14, y + 10, 36, 36, 9, dbl_hits & 1 ? UI_GREEN : UI_ACCENT);
     char num[16];
     snprintf(num, sizeof num, "%d", dbl_hits);
     ui_text_center(c, rect_make(CX + 14, y + 10, 36, 36), num, RGB(255, 255, 255));
-    gfx_text_bold(c, CX + 64, y + 11, "Çift tıklama hızını test etmek için bu karta çift tıklayın", UI_TEXT);
-    gfx_text(c, CX + 64, y + 31, dbl_hits ? "Harika! Çift tıklama algılandı." : "Henüz çift tıklanmadı.", dbl_hits ? UI_GREEN : UI_DIM);
+    gfx_text_bold(c, CX + 64, y + 11, _("Çift tıklama hızını test etmek için bu karta çift tıklayın"), UI_TEXT);
+    gfx_text(c, CX + 64, y + 31, dbl_hits ? _("Harika! Çift tıklama algılandı.") : _("Henüz çift tıklanmadı."), dbl_hits ? UI_GREEN : UI_DIM);
     reg(box, K_DBLTEST, 0, 0, 0);
     return y + 72;
 }
@@ -1012,23 +1012,23 @@ static int page_mouse(int y) {
 static int page_datetime(int y) {
     struct tm_lite tm;
     time_to_tm(time() + (uint64_t)TZ_OFFSET, &tm);
-    static const char *mn[] = {"", "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos",
-                               "Eylül", "Ekim", "Kasım", "Aralık"};
-    static const char *dn[] = {"Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"};
+    static const char *mn[] = {"", N_("Ocak"), N_("Şubat"), N_("Mart"), N_("Nisan"), N_("Mayıs"), N_("Haziran"), N_("Temmuz"), N_("Ağustos"),
+                               N_("Eylül"), N_("Ekim"), N_("Kasım"), N_("Aralık")};
+    static const char *dn[] = {N_("Pazar"), N_("Pazartesi"), N_("Salı"), N_("Çarşamba"), N_("Perşembe"), N_("Cuma"), N_("Cumartesi")};
     char b[64];
     ui_card(c, rect_make(CX, y, CW, 76));
     snprintf(b, sizeof b, "%02d:%02d:%02d", tm.hour, tm.min, tm.sec);
     gfx_text_scaled(c, CX + 18, y + 10, b, UI_TEXT, 2);
-    snprintf(b, sizeof b, "%d %s %d, %s", tm.day, mn[tm.mon], tm.year, dn[tm.wday]);
+    snprintf(b, sizeof b, "%d %s %d, %s", tm.day, _(mn[tm.mon]), tm.year, _(dn[tm.wday]));
     gfx_text(c, CX + 20, y + 48, b, UI_DIM);
-    button(CX + CW - 208, y + 23, 192, "NTP ile Eşitle", B_NTP, true);
+    button(CX + CW - 208, y + 23, 192, _("NTP ile Eşitle"), B_NTP, true);
     y += 94;
 
-    section(&y, "Saat Dilimi");
+    section(&y, _("Saat Dilimi"));
     static const struct { int m; const char *n; } tz[] = {
-        {-300, "UTC-5  New York"}, {0, "UTC+0  Londra"}, {60, "UTC+1  Berlin, Paris"}, {120, "UTC+2  Atina, Kahire"},
-        {180, "UTC+3  İstanbul, Ankara"}, {240, "UTC+4  Bakü, Dubai"}, {330, "UTC+5:30  Yeni Delhi"},
-        {480, "UTC+8  Singapur, Pekin"}, {540, "UTC+9  Tokyo, Seul"}, {600, "UTC+10  Sidney"},
+        {-300, N_("UTC-5  New York")}, {0, N_("UTC+0  Londra")}, {60, N_("UTC+1  Berlin, Paris")}, {120, N_("UTC+2  Atina, Kahire")},
+        {180, N_("UTC+3  İstanbul, Ankara")}, {240, N_("UTC+4  Bakü, Dubai")}, {330, N_("UTC+5:30  Yeni Delhi")},
+        {480, N_("UTC+8  Singapur, Pekin")}, {540, N_("UTC+9  Tokyo, Seul")}, {600, N_("UTC+10  Sidney")},
     };
     int half = CW / 2;
     ui_card(c, rect_make(CX, y, CW, 5 * 30 + 8));
@@ -1036,16 +1036,16 @@ static int page_datetime(int y) {
         int x = CX + (i / 5) * half, yy = y + 4 + (i % 5) * 30;
         bool sel = g("saat_dilimi") == tz[i].m;
         if (sel) gfx_round(c, x + 6, yy + 1, half - 12, 28, 6, UI_ACCENT);
-        gfx_text(c, x + 16, yy + 7, tz[i].n, sel ? UI_ONACCENT : UI_TEXT);
+        gfx_text(c, x + 16, yy + 7, _(tz[i].n), sel ? UI_ONACCENT : UI_TEXT);
         reg(rect_make(x, yy, half, 30), K_PICK, "saat_dilimi", tz[i].m, 0);
     }
     y += 5 * 30 + 22;
 
-    section(&y, "Saat Görünümü");
+    section(&y, _("Saat Görünümü"));
     card(y, 3);
-    row_toggle(y, "24 saat biçimi", 0, "saat24");
-    row_toggle(y + ROW, "Menü çubuğunda saniye göster", 0, "saniye");
-    row_toggle(y + 2 * ROW, "Menü çubuğunda tarih göster", 0, "tarih");
+    row_toggle(y, _("24 saat biçimi"), 0, "saat24");
+    row_toggle(y + ROW, _("Menü çubuğunda saniye göster"), 0, "saniye");
+    row_toggle(y + 2 * ROW, _("Menü çubuğunda tarih göster"), 0, "tarih");
     return y + 3 * ROW + 16;
 }
 
@@ -1058,7 +1058,7 @@ static uint32_t acct_color(const char *name) {
 }
 
 static int page_user(int y) {
-    section(&y, "Aktif Oturum");
+    section(&y, _("Aktif Oturum"));
     ui_card(c, rect_make(CX, y, CW, 72));
     const char *disp = cur_u.full[0] ? cur_u.full : cur_u.name;
     gfx_circle(c, CX + 38, y + 36, 24, acct_color(cur_u.name));
@@ -1067,45 +1067,45 @@ static int page_user(int y) {
     gfx_text_scaled(c, CX + 38 - gfx_text_width_scaled(ini, 2) / 2, y + 20, ini, RGB(255, 255, 255), 2);
     gfx_text_bold(c, CX + 76, y + 15, disp, UI_TEXT);
     char sub[96];
-    snprintf(sub, sizeof sub, "@%s  •  UID %d  •  %s", cur_u.name, cur_u.uid,
-             cur_u.uid == 0 ? "root (sistem yöneticisi)" : cur_u.admin ? "Yönetici (sudo)" : "Standart Kullanıcı");
+    snprintf(sub, sizeof sub, _("@%s  •  UID %d  •  %s"), cur_u.name, cur_u.uid,
+             cur_u.uid == 0 ? _("root (sistem yöneticisi)") : cur_u.admin ? _("Yönetici (sudo)") : _("Standart Kullanıcı"));
     ui_text_clip(c, CX + 76, y + 37, CW - 370, sub, UI_DIM);
-    button(CX + CW - 278, y + 21, 126, "Kilitle", B_LOCK, false);
-    button(CX + CW - 144, y + 21, 130, "Oturumu Kapat", B_LOGOUT, false);
+    button(CX + CW - 278, y + 21, 126, _("Kilitle"), B_LOCK, false);
+    button(CX + CW - 144, y + 21, 130, _("Oturumu Kapat"), B_LOGOUT, false);
     y += 90;
 
     if (!admin_now) {                           /* standart kullanici: yonetici onayiyla kilidi ac */
-        section(&y, "Yönetici İzni");
+        section(&y, _("Yönetici İzni"));
         ui_card(c, rect_make(CX, y, CW, 96));
         gfx_round(c, CX + 16, y + 18, 26, 20, 4, UI_DIM);              /* asma kilit */
         gfx_round(c, CX + 21, y + 8, 16, 18, 8, UI_DIM);
         gfx_round(c, CX + 25, y + 12, 8, 14, 4, UI_WHITE);
-        gfx_text_bold(c, CX + 56, y + 12, "Hesapları ve sistem ayarlarını değiştirmek için yönetici izni gerekli", UI_TEXT);
-        field(CX + 56, y + 46, 150, F_AUTH_NM, false, "yönetici adı");
-        field(CX + 214, y + 46, 170, F_AUTH_PW, true, "parolası");
-        button(CX + 392, y + 46, 112, "Kilidi Aç", B_AUTH, true);
+        gfx_text_bold(c, CX + 56, y + 12, _("Hesapları ve sistem ayarlarını değiştirmek için yönetici izni gerekli"), UI_TEXT);
+        field(CX + 56, y + 46, 150, F_AUTH_NM, false, _("yönetici adı"));
+        field(CX + 214, y + 46, 170, F_AUTH_PW, true, _("parolası"));
+        button(CX + 392, y + 46, 112, _("Kilidi Aç"), B_AUTH, true);
         y += 112;
     }
 
-    section(&y, "Parola ve Kilit Süresi");
+    section(&y, _("Parola ve Kilit Süresi"));
     bool has = wm_ctl_str(WMCTL_HAS_PASSWORD, 0, sess_user, 0, 0) == 1;
     if (has && !admin_now) {                    /* yonetici degilse mevcut parola gerekir */
-        gfx_text(c, CX + 4, y + 7, "Mevcut parola", UI_TEXT);
-        field(CX + 136, y, 210, F_OLD, true, "Şu anki parola…");
+        gfx_text(c, CX + 4, y + 7, _("Mevcut parola"), UI_TEXT);
+        field(CX + 136, y, 210, F_OLD, true, _("Şu anki parola…"));
         y += 42;
     }
-    gfx_text(c, CX + 4, y + 7, has ? "Yeni parola" : "Parola belirle", UI_TEXT);
-    field(CX + 136, y, 210, F_PASS, true, "Giriş parolası…");
-    button(CX + 356, y, 96, "Kaydet", B_SAVE_PW, true);
-    if (has) button(CX + 460, y, 90, "Kaldır", B_CLEAR_PW, false);
+    gfx_text(c, CX + 4, y + 7, has ? _("Yeni parola") : _("Parola belirle"), UI_TEXT);
+    field(CX + 136, y, 210, F_PASS, true, _("Giriş parolası…"));
+    button(CX + 356, y, 96, _("Kaydet"), B_SAVE_PW, true);
+    if (has) button(CX + 460, y, 90, _("Kaldır"), B_CLEAR_PW, false);
     y += 42;
     card(y, 1);
-    static const char *ln[5] = {"Asla", "1 dk", "5 dk", "15 dk", "30 dk"};
+    static const char *ln[5] = {N_("Asla"), N_("1 dk"), N_("5 dk"), N_("15 dk"), N_("30 dk")};
     static const int lv[5] = {0, 1, 5, 15, 30};
-    row_seg(y, "Boşta kalınca kilitle", "kilit_dk", ln, lv, 5, 290);
+    row_seg(y, _("Boşta kalınca kilitle"), "kilit_dk", ln, lv, 5, 290);
     y += ROW + 20;
 
-    section(&y, "Kullanıcılar ve Gruplar");
+    section(&y, _("Kullanıcılar ve Gruplar"));
     int urows = nall_users > 0 ? nall_users : 1;
     card(y, urows);
     for (int i = 0; i < nall_users; i++) {
@@ -1115,60 +1115,60 @@ static int page_user(int y) {
         char ci[2] = {u->name[0] >= 'a' && u->name[0] <= 'z' ? (char)(u->name[0] - 32) : u->name[0], 0};
         gfx_text_bold(c, CX + 28 - gfx_text_width_bold(ci) / 2, yy + (ROW - FONT_H) / 2, ci, RGB(255, 255, 255));
         char info[112];
-        snprintf(info, sizeof info, "%s  @%s  •  UID %d", u->full[0] ? u->full : u->name, u->name, u->uid);
+        snprintf(info, sizeof info, _("%s  @%s  •  UID %d"), u->full[0] ? u->full : u->name, u->name, u->uid);
         ui_text_clip(c, CX + 52, yy + 6, CW - 280, info, UI_TEXT);
-        gfx_text(c, CX + 52, yy + 24, u->admin ? "Yönetici — sudo grubunda" : "Standart kullanıcı", u->admin ? UI_ACCENT : UI_DIM);
+        gfx_text(c, CX + 52, yy + 24, u->admin ? _("Yönetici — sudo grubunda") : _("Standart kullanıcı"), u->admin ? UI_ACCENT : UI_DIM);
         if (admin_now && strcmp(u->name, sess_user) != 0) {
             rect_t ab = rect_make(CX + CW - 222, yy + 8, 136, 28);
-            ui_button(c, ab, u->admin ? "Standart Yap" : "Yönetici Yap", false);
+            ui_button(c, ab, u->admin ? _("Standart Yap") : _("Yönetici Yap"), false);
             reg(ab, K_ADMINUSER, 0, i, 0);
             rect_t db = rect_make(CX + CW - 78, yy + 8, 64, 28);
-            ui_button(c, db, "Sil", false);
+            ui_button(c, db, _("Sil"), false);
             reg(db, K_DELUSER, 0, i, 0);
         }
     }
     y += urows * ROW + 8;
-    gfx_text(c, CX + 4, y, "Yöneticiler Terminal'de 'sudo komut' ile root yetkisiyle komut çalıştırabilir.", UI_DIM);
+    gfx_text(c, CX + 4, y, _("Yöneticiler Terminal'de 'sudo komut' ile root yetkisiyle komut çalıştırabilir."), UI_DIM);
     y += 28;
 
 #ifdef LUM_LINUX
-    section(&y, "root Hesabı");
+    section(&y, _("root Hesabı"));
     ui_card(c, rect_make(CX, y, CW, admin_now ? 104 : 60));
-    gfx_text_bold(c, CX + 16, y + 12, root_locked ? "Devre dışı (önerilen)" : "Etkin", root_locked ? UI_TEXT : UI_ORANGE);
-    gfx_text(c, CX + 16, y + 32, root_locked ? "root ile doğrudan giriş kapalı; yönetici işleri sudo ile yapılır."
-                                             : "root, giriş ekranında 'Diğer Kullanıcı' ile ve 'su' ile kullanılabilir.", UI_DIM);
+    gfx_text_bold(c, CX + 16, y + 12, root_locked ? _("Devre dışı (önerilen)") : _("Etkin"), root_locked ? UI_TEXT : UI_ORANGE);
+    gfx_text(c, CX + 16, y + 32, root_locked ? _("root ile doğrudan giriş kapalı; yönetici işleri sudo ile yapılır.")
+                                             : _("root, giriş ekranında 'Diğer Kullanıcı' ile ve 'su' ile kullanılabilir."), UI_DIM);
     if (admin_now) {
-        field(CX + 16, y + 62, 210, F_ROOT_PW, true, "yeni root parolası");
-        button(CX + 234, y + 62, 170, root_locked ? "Etkinleştir" : "Parolayı Değiştir", B_ROOT_SET, root_locked == 0 ? false : true);
-        if (!root_locked) button(CX + 412, y + 62, 150, "Devre Dışı Bırak", B_ROOT_LOCK, false);
+        field(CX + 16, y + 62, 210, F_ROOT_PW, true, _("yeni root parolası"));
+        button(CX + 234, y + 62, 170, root_locked ? _("Etkinleştir") : _("Parolayı Değiştir"), B_ROOT_SET, root_locked == 0 ? false : true);
+        if (!root_locked) button(CX + 412, y + 62, 150, _("Devre Dışı Bırak"), B_ROOT_LOCK, false);
         y += 120;
     } else y += 76;
 #endif
 
     if (admin_now) {
-        section(&y, "Yeni Kullanıcı Hesabı Oluştur");
+        section(&y, _("Yeni Kullanıcı Hesabı Oluştur"));
         ui_card(c, rect_make(CX, y, CW, 128));
-        gfx_text(c, CX + 16, y + 15, "Kullanıcı adı", UI_TEXT);
-        field(CX + 136, y + 8, 160, F_NEW_ID, false, "örn: ali");
-        gfx_text(c, CX + 312, y + 15, "Tam ad", UI_TEXT);
-        field(CX + 374, y + 8, CW - 390, F_NEW_NM, false, "Ali Yılmaz");
+        gfx_text(c, CX + 16, y + 15, _("Kullanıcı adı"), UI_TEXT);
+        field(CX + 136, y + 8, 160, F_NEW_ID, false, _("örn: ali"));
+        gfx_text(c, CX + 312, y + 15, _("Tam ad"), UI_TEXT);
+        field(CX + 374, y + 8, CW - 390, F_NEW_NM, false, _("Ali Yılmaz"));
 
-        gfx_text(c, CX + 16, y + 55, "Parola", UI_TEXT);
-        field(CX + 136, y + 48, 160, F_NEW_PW, true, "isteğe bağlı");
-        gfx_text(c, CX + 312, y + 55, "Yönetici", UI_TEXT);
+        gfx_text(c, CX + 16, y + 55, _("Parola"), UI_TEXT);
+        field(CX + 136, y + 48, 160, F_NEW_PW, true, _("isteğe bağlı"));
+        gfx_text(c, CX + 312, y + 55, _("Yönetici"), UI_TEXT);
         rect_t sw = ui_switch_rect(CX + 390, y + 51);
         ui_switch(c, sw.x, sw.y, new_admin);
         reg(sw, K_BUTTON, 0, B_TOGGLE_ADMIN, 0);
 
-        button(CX + 16, y + 88, 168, "Hesap Oluştur", B_ADD_USER, true);
+        button(CX + 16, y + 88, 168, _("Hesap Oluştur"), B_ADD_USER, true);
         gfx_text(c, CX + 198, y + 95, "/home/<ad>, standart klasörler ve gruplar (audio, video…) hazırlanır.", UI_DIM);
         y += 144;
     }
 
-    section(&y, "Bilgisayar Adı");
-    gfx_text(c, CX + 4, y + 7, "Ağ / Sistem adı", UI_TEXT);
+    section(&y, _("Bilgisayar Adı"));
+    gfx_text(c, CX + 4, y + 7, _("Ağ / Sistem adı"), UI_TEXT);
     field(CX + 136, y, 210, F_HOST, false, cget("bilgisayar", "LumanovPC"));
-    button(CX + 356, y, 96, "Kaydet", B_SAVE_HOST, false);
+    button(CX + 356, y, 96, _("Kaydet"), B_SAVE_HOST, false);
     return y + 46;
 }
 
@@ -1191,15 +1191,15 @@ static int page_storage(int y) {
     ui_card(c, rect_make(CX, y, CW, 108));
     format_size((uint64_t)used, a, sizeof a);
     format_size((uint64_t)free_, b, sizeof b);
-    snprintf(t, sizeof t, "%s kullanılıyor  •  %s boş", a, b);
+    snprintf(t, sizeof t, _("%s kullanılıyor  •  %s boş"), a, b);
     gfx_text_bold(c, CX + 16, y + 13, t, UI_TEXT);
-    snprintf(t, sizeof t, "Bölüm: %s%s", fi.device, fi.live ? "  (Canlı RAM modu)" : "  (Kalıcı LumFS CoW)");
+    snprintf(t, sizeof t, _("Bölüm: %s%s"), fi.device, fi.live ? _("  (Canlı RAM modu)") : _("  (Kalıcı LumFS CoW)"));
     gfx_text(c, CX + 16, y + 33, t, fi.live ? UI_ORANGE : UI_DIM);
 
     rect_t bar = rect_make(CX + 16, y + 56, CW - 32, 16);
     gfx_round(c, bar.x, bar.y, bar.w, bar.h, 5, UI_LINE);
     static const uint32_t cols[4] = {RGB(0, 122, 255), RGB(255, 149, 0), RGB(255, 59, 48), RGB(142, 142, 147)};
-    static const char *names[4] = {"Sistem/Bin", "Belgeler", "Çöp", "Meta"};
+    static const char *names[4] = {N_("Sistem/Bin"), N_("Belgeler"), N_("Çöp"), N_("Meta")};
     long parts[4] = {s_bin.bytes, home_net, s_trash.bytes, other};
     int x = bar.x;
     for (int i = 0; i < 4; i++) {
@@ -1212,7 +1212,7 @@ static int page_storage(int y) {
     for (int i = 0, lx = CX + 16; i < 4; i++) {
         gfx_circle(c, lx + 5, y + 89, 5, cols[i]);
         format_size((uint64_t)parts[i], a, sizeof a);
-        snprintf(t, sizeof t, "%s %s", names[i], a);
+        snprintf(t, sizeof t, "%s %s", _(names[i]), a);
         lx += 14 + gfx_text(c, lx + 14, y + 82, t, UI_DIM) + 14;
     }
     y += 124;
@@ -1221,18 +1221,18 @@ static int page_storage(int y) {
     ui_card(c, rect_make(CX, y, CW, 52));
     uint64_t shared = s_home.shared_blks + s_bin.shared_blks;
     format_size(shared * fi.block_size, a, sizeof a);
-    snprintf(t, sizeof t, "Copy-on-Write paylaşılan bloklar: %lu blok (%s ortak veri)", shared, a);
+    snprintf(t, sizeof t, _("Copy-on-Write paylaşılan bloklar: %lu blok (%s ortak veri)"), shared, a);
     gfx_text(c, CX + 16, y + 18, t, UI_TEXT);
-    button(CX + CW - 144, y + 11, 130, "Diske Yaz (Sync)", B_SYNC_FS, false);
+    button(CX + CW - 144, y + 11, 130, _("Diske Yaz (Sync)"), B_SYNC_FS, false);
     y += 66;
 
     format_size((uint64_t)s_trash.bytes, a, sizeof a);
-    snprintf(t, sizeof t, "Çöp Kutusu (%s): %s", trash_path, a);
+    snprintf(t, sizeof t, _("Çöp Kutusu (%s): %s"), trash_path, a);
     gfx_text(c, CX + 4, y + 7, t, UI_TEXT);
-    button(CX + CW - 190, y, 190, "Çöp Kutusunu Boşalt", B_EMPTY_TRASH, false);
+    button(CX + CW - 190, y, 190, _("Çöp Kutusunu Boşalt"), B_EMPTY_TRASH, false);
     y += 46;
 
-    section(&y, "Blok Aygıtları");
+    section(&y, _("Blok Aygıtları"));
     static struct lum_devinfo d[64];
     int n = devlist(d, 64), rows = 0;
     for (int i = 0; i < n; i++) if (!strcmp(d[i].bus, "Disk")) rows++;
@@ -1247,11 +1247,34 @@ static int page_storage(int y) {
     return y + (rows ? rows : 1) * ROW + 16;
 }
 
+static struct dil_bilgi diller[16];
+static int ndil;
+
 static int page_general(int y) {
     struct lum_sysinfo si;
     struct gui_info gi;
     sysinfo(&si);
     gui_info(&gi);
+
+    /* dil: /usr/share/lumanov/dil altindaki dosyalardan (yeni dil = yeni .dil dosyasi) */
+    if (!ndil) ndil = dil_listesi(diller, 16);
+    section(&y, _("Dil"));
+    card(y, ndil);
+    for (int i = 0; i < ndil; i++) {
+        int yy = y + i * ROW;
+        bool on = !strcmp(diller[i].kod, dil_kodu());
+        gfx_text(c, CX + 16, yy + (ROW - FONT_H) / 2, diller[i].ad, UI_TEXT);
+        gfx_text(c, CX + 220, yy + (ROW - FONT_H) / 2, diller[i].kod, UI_DIM);
+        if (on) {                                   /* onay isareti */
+            int cx = CX + CW - 30, cy = yy + ROW / 2;
+            for (int k = 0; k < 5; k++) gfx_fill(c, cx - 7 + k, cy + k - 1, 2, 2, UI_ACCENT);
+            for (int k = 0; k < 9; k++) gfx_fill(c, cx - 3 + k, cy + 3 - k, 2, 2, UI_ACCENT);
+        }
+        reg(rect_make(CX, yy, CW, ROW), K_LANG, 0, i, 0);
+    }
+    y += ndil * ROW + 8;
+    ui_text_clip(c, CX + 4, y, CW - 8, _("Masaüstü ve Ayarlar hemen değişir; açık uygulamalar yeniden açılınca yeni dili kullanır."), UI_DIM);
+    y += 30;
 
     ui_card(c, rect_make(CX, y, CW, 80));
     gfx_icon(c, CX + 16, y + 12, 56, ICON_ABOUT);
@@ -1268,11 +1291,11 @@ static int page_general(int y) {
                 vb[vn] = 0;
                 char *e2 = strchr(vb + 14, ' ');
                 if (e2) *e2 = 0;
-                snprintf(kv2, sizeof kv2, "Linux %s çekirdeği", vb + 14);
+                snprintf(kv2, sizeof kv2, _("Linux %s çekirdeği"), vb + 14);
             }
         }
         snprintf(sub, sizeof sub, "%s  •  %s", cget("bilgisayar", "LumanovPC"),
-                 kv2[0] ? kv2 : "x86_64 Çekirdek + Kullanıcı Modu Masaüstü");
+                 kv2[0] ? kv2 : _("x86_64 Çekirdek + Kullanıcı Modu Masaüstü"));
     }
     gfx_text(c, CX + 90, y + 48, sub, UI_DIM);
     y += 96;
@@ -1280,32 +1303,32 @@ static int page_general(int y) {
     char a[16], b[128], f[16];
     int sys_rows = si.bat_present ? 6 : 5;
     card(y, sys_rows);
-    snprintf(b, sizeof b, "%s (~%u MHz, %u/%u çekirdek SMP aktif)", si.cpu_brand, si.cpu_mhz,
+    snprintf(b, sizeof b, _("%s (~%u MHz, %u/%u çekirdek SMP aktif)"), si.cpu_brand, si.cpu_mhz,
              si.cpu_online ? si.cpu_online : 1, si.cpu_cores ? si.cpu_cores : 1);
-    row_value(y, "İşlemci", b);
+    row_value(y, _("İşlemci"), b);
     {
         struct lum_fsinfo fi2;
         bool lnx = fsinfo(&fi2) == 0 && !strcmp(fi2.label, "LumanovOS");
-        snprintf(b, sizeof b, "64-bit, SMP, SSE2, NX, %s%s%s", lnx ? "Linux sürücüleri" : "CoW LumFS",
-                 si.lapic_ok ? ", APIC" : "", si.rdrand_ok ? ", RDRAND" : "");
+        snprintf(b, sizeof b, _("64-bit, SMP, SSE2, NX, %s%s%s"), lnx ? _("Linux sürücüleri") : _("CoW LumFS"),
+                 si.lapic_ok ? _(", APIC") : "", si.rdrand_ok ? _(", RDRAND") : "");
     }
-    row_value(y + ROW, "Mimari Özellikleri", b);
+    row_value(y + ROW, _("Mimari Özellikleri"), b);
     format_size(si.mem_total, a, sizeof a);
     format_size(si.mem_free, f, sizeof f);
-    snprintf(b, sizeof b, "%s toplam  (%s kullanılabilir)", a, f);
-    row_value(y + 2 * ROW, "Fiziksel Bellek", b);
-    snprintf(b, sizeof b, "%d × %d (%d-bit, %s)", gi.width, gi.height, gi.bpp, gi.driver);
-    row_value(y + 3 * ROW, "Grafik Sunucusu", b);
+    snprintf(b, sizeof b, _("%s toplam  (%s kullanılabilir)"), a, f);
+    row_value(y + 2 * ROW, _("Fiziksel Bellek"), b);
+    snprintf(b, sizeof b, _("%d × %d (%d-bit, %s)"), gi.width, gi.height, gi.bpp, gi.driver);
+    row_value(y + 3 * ROW, _("Grafik Sunucusu"), b);
     uint64_t s = si.uptime_ms / 1000;
-    snprintf(b, sizeof b, "%lu sa %lu dk %lu sn  •  %u aktif görev", s / 3600, s / 60 % 60, s % 60, si.tasks);
-    row_value(y + 4 * ROW, "Çalışma Süresi", b);
+    snprintf(b, sizeof b, _("%lu sa %lu dk %lu sn  •  %u aktif görev"), s / 3600, s / 60 % 60, s % 60, si.tasks);
+    row_value(y + 4 * ROW, _("Çalışma Süresi"), b);
     if (si.bat_present) {
-        snprintf(b, sizeof b, "%%%u  (%s)", si.bat_percent, si.bat_charging ? "Şarj Oluyor / AC" : "Pilde Çalışıyor");
-        row_value(y + 5 * ROW, "Güç / Batarya", b);
+        snprintf(b, sizeof b, "%%%u  (%s)", si.bat_percent, si.bat_charging ? _("Şarj Oluyor / AC") : _("Pilde Çalışıyor"));
+        row_value(y + 5 * ROW, _("Güç / Batarya"), b);
     }
     y += sys_rows * ROW + 18;
 
-    section(&y, "Donanım Ağacı (PCI / USB / Depolama)");
+    section(&y, _("Donanım Ağacı (PCI / USB / Depolama)"));
     static struct lum_devinfo d[96];
     int n = devlist(d, 96);
     int vis = 7, lh = 24;
@@ -1325,8 +1348,8 @@ static int page_general(int y) {
     }
     c->clip = old;
     y += vis * lh + 18;
-    button(CX, y, 150, "Yeniden Başlat", B_REBOOT, false);
-    button(CX + 162, y, 110, "Sistemi Kapat", B_SHUTDOWN, false);
+    button(CX, y, 150, _("Yeniden Başlat"), B_REBOOT, false);
+    button(CX + 162, y, 110, _("Sistemi Kapat"), B_SHUTDOWN, false);
     return y + 46;
 }
 
@@ -1347,11 +1370,11 @@ static void draw(void) {
     if ((uint8_t)ini[0] >= 0x80 || !ini[0]) ini[0] = 'L';
     gfx_text_bold(c, prof.x + 18, prof.y + 14, ini, UI_ONACCENT);
     ui_text_clip(c, prof.x + 44, prof.y + 6, prof.w - 50, disp, UI_TEXT);
-    gfx_text(c, prof.x + 44, prof.y + 24, cur_u.admin ? "Yönetici Hesabı" : "Standart Hesap", UI_DIM);
+    gfx_text(c, prof.x + 44, prof.y + 24, cur_u.admin ? _("Yönetici Hesabı") : _("Standart Hesap"), UI_DIM);
     reg(prof, K_SIDE, 0, 9, 0);
 
     /* Arama kutusu */
-    field(10, 62, SIDE - 20, F_SEARCH, false, "Ayarlarda ara…");
+    field(10, 62, SIDE - 20, F_SEARCH, false, _("Ayarlarda ara…"));
 
     /* Kategori listesi (arama ile suzulur) */
     int sy = 102;
@@ -1362,14 +1385,14 @@ static void draw(void) {
         if (i == page) gfx_round(c, r.x, r.y, r.w, r.h, 7, UI_ACCENT);
         gfx_round(c, r.x + 6, r.y + 4, 22, 22, 6, pages[i].col);
         gfx_text_bold(c, r.x + 13, r.y + 7, pages[i].glyph, RGB(255, 255, 255));
-        ui_text_clip(c, r.x + 36, r.y + 7, r.w - 42, pages[i].name, i == page ? UI_ONACCENT : UI_TEXT);
+        ui_text_clip(c, r.x + 36, r.y + 7, r.w - 42, _(pages[i].name), i == page ? UI_ONACCENT : UI_TEXT);
         reg(r, K_SIDE, 0, i, 0);
         sy += 34;
     }
 
     /* Sag ust baslik (sabit) */
     gfx_fill(c, SIDE, 0, WW - SIDE, 54, UI_BG);
-    gfx_text_scaled(c, CX, 14, pages[page].name, UI_TEXT, 2);
+    gfx_text_scaled(c, CX, 14, _(pages[page].name), UI_TEXT, 2);
     gfx_fill(c, CX, 52, CW, 1, UI_LINE);
 
     /* Sag icerik alani (kaydirmali + kirpilmis) */
@@ -1463,6 +1486,16 @@ static void click(int x, int y) {
             if (!strcmp(k->key, "tema") || !strcmp(k->key, "vurgu")) ui_theme_load();
             if (k->b == 1) sound_play(k->a);
             return;
+        case K_LANG:
+            if (k->a >= 0 && k->a < ndil) {
+                const char *kod = diller[k->a].kod;
+                cset("dil", kod);                       /* kullanicinin dili (~/.ayarlar) */
+                dil_yukle(kod);                         /* bu pencere hemen */
+                if (admin_now) wm_ctl_str(WMCTL_SET_LANG, 0, kod, 0, 0);   /* giris ekrani / yeni kullanicilar */
+                ui_title(win, _("Sistem Ayarları"));
+                say(_("Dil değiştirildi."), UI_GREEN);
+            }
+            return;
         case K_RES:
             apply_resolution(k->a, k->b);
             return;
@@ -1473,11 +1506,11 @@ static void click(int x, int y) {
                 long r = wm_ctl_str(WMCTL_USER_DEL, 0, del_name, 0, 0);
                 if (r == 0) {
                     char b[64];
-                    snprintf(b, sizeof b, "'%s' hesabı ve ev dizini kaldırıldı.", del_name);
+                    snprintf(b, sizeof b, _("'%s' hesabı ve ev dizini kaldırıldı."), del_name);
                     say(b, UI_GREEN);
                     reload_account_list();
-                } else say(r == -E_BUSY ? "Silinemedi: oturumu açık ya da son yönetici hesabı." :
-                           r == -E_PERM ? "Silmek için yönetici izni gerekir." : "Kullanıcı silinemedi.", UI_RED);
+                } else say(r == -E_BUSY ? _("Silinemedi: oturumu açık ya da son yönetici hesabı.") :
+                           r == -E_PERM ? _("Silmek için yönetici izni gerekir.") : _("Kullanıcı silinemedi."), UI_RED);
             }
             return;
         case K_ADMINUSER:
@@ -1486,10 +1519,10 @@ static void click(int x, int y) {
                 long r = wm_ctl_str(WMCTL_USER_ADMIN, u->admin ? 0 : 1, u->name, 0, 0);
                 if (r == 0) {
                     char b[96];
-                    snprintf(b, sizeof b, "'%s' artık %s.", u->name, u->admin ? "standart kullanıcı" : "yönetici (sudo grubu)");
+                    snprintf(b, sizeof b, _("'%s' artık %s."), u->name, u->admin ? _("standart kullanıcı") : _("yönetici (sudo grubu)"));
                     say(b, UI_GREEN);
                     reload_account_list();
-                } else say(r == -E_BUSY ? "En az bir yönetici kalmalı." : "Değiştirilemedi (yönetici izni gerekir).", UI_RED);
+                } else say(r == -E_BUSY ? _("En az bir yönetici kalmalı.") : _("Değiştirilemedi (yönetici izni gerekir)."), UI_RED);
             }
             return;
         case K_DBLTEST:
@@ -1519,7 +1552,7 @@ static void release(void) {
 }
 
 int main(void) {
-    win = ui_open_ex("Sistem Ayarları", 860, 580, WIN_RESIZABLE);
+    win = ui_open_ex(_("Sistem Ayarları"), 860, 580, WIN_RESIZABLE);
     if (!win) return 1;
     cfg_load();
     for (;;) {

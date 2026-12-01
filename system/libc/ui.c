@@ -226,6 +226,7 @@ void ui_text_clip(canvas_t *c, int x, int y, int max_w, const char *s, uint32_t 
 }
 
 void ui_button(canvas_t *c, rect_t r, const char *label, bool primary) {
+    label = _(label);                                   /* N_() ile verilen etiketler de cevrilir */
     if (primary) {
         gfx_round_gradient(c, r.x, r.y, r.w, r.h, 6, gfx_mix(UI_ACCENT, RGB(255, 255, 255), 50), UI_ACCENT);
         ui_text_center(c, r, label, UI_ONACCENT);
@@ -262,7 +263,7 @@ bool ui_double_click(int x, int y) {
 void ui_menu_open(ui_menu_t *m, window_t *win, int x, int y) {
     m->w = 140;
     for (int i = 0; i < m->n; i++) {
-        int tw = gfx_text_width(m->items[i]) + 32;
+        int tw = gfx_text_width(_(m->items[i])) + 32;
         if (tw > m->w) m->w = tw;
     }
     int h = m->n * MENU_ITEM_H + 8;
@@ -296,7 +297,7 @@ void ui_menu_draw(ui_menu_t *m, canvas_t *c) {
         int y = m->y + 4 + i * MENU_ITEM_H;
         bool hot = i == m->hover;
         if (hot) gfx_round(c, m->x + 5, y, m->w - 10, MENU_ITEM_H, 4, UI_ACCENT);
-        gfx_text(c, m->x + 14, y + 3, m->items[i], hot ? UI_ONACCENT : UI_TEXT);
+        gfx_text(c, m->x + 14, y + 3, _(m->items[i]), hot ? UI_ONACCENT : UI_TEXT);   /* etiketler N_() olabilir */
     }
 }
 
@@ -363,7 +364,7 @@ void ui_segment(canvas_t *c, rect_t r, const char **items, int n, int sel) {
     for (int i = 0; i < n; i++) {
         rect_t s = rect_make(r.x + i * w + 2, r.y + 2, w - 4, r.h - 4);
         if (i == sel) gfx_round(c, s.x, s.y, s.w, s.h, 6, ui_dark ? RGB(100, 100, 106) : RGB(255, 255, 255));
-        ui_text_center(c, s, items[i], UI_TEXT);
+        ui_text_center(c, s, _(items[i]), UI_TEXT);
     }
 }
 

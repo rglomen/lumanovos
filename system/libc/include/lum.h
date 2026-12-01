@@ -100,6 +100,18 @@ bool     user_in_group(const char *name, const char *group);
 int      user_groups(const char *name, int primary, int *gids, int max);
 int      lx_chown_gid(const char *path, int uid, int gid);        /* uid/gid birlikte (-1: degistirme) */
 void     sha256(const void *data, size_t len, uint8_t out[32]);
+
+/* ---- dil (ceviri) sistemi: system/libc/dil.c, docs/DIL.md
+ *  _("Türkçe metin")  -> etkin dildeki karsiligi (yoksa metnin kendisi)
+ *  N_("...")          -> yalnizca isaret (dizi ilklendiricileri); kullanirken _(dizi[i]) */
+struct dil_bilgi { char kod[16]; char ad[48]; };
+const char *dil_cevir(const char *s);
+int         dil_yukle(const char *kod);          /* "tr", "en", ... ; 0 = tamam */
+const char *dil_kodu(void);                      /* etkin dil */
+void        dil_tercih(char *out, size_t n);     /* ayarlardan secilen dil kodu */
+int         dil_listesi(struct dil_bilgi *out, int max);   /* kurulu diller (ilki Turkce) */
+#define _(s)  dil_cevir(s)
+#define N_(s) (s)
 int      devlist(struct lum_devinfo *d, int max);
 int      blk_list(struct lum_blkinfo *b, int max);     /* ham diskler (kurulum) */
 int      blk_io(int write, struct lum_blkio *io);    /* 0 = tamam */

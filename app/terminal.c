@@ -185,7 +185,7 @@ static void render(void) {
         if (crow >= top) gfx_blend(c, PAD + cx * FONT_W, PAD + (crow - top) * FONT_H, FONT_W, FONT_H, RGB(120, 190, 255), 180);
     } else {
         char t[32];
-        snprintf(t, sizeof t, " %d satır yukarıda ", scroll);
+        snprintf(t, sizeof t, _(" %d satır yukarıda "), scroll);
         int tw = gfx_text_width(t);
         gfx_round(c, win->w - tw - 14, 6, tw + 8, 20, 6, RGB(70, 70, 75));
         gfx_text(c, win->w - tw - 10, 8, t, FG);
@@ -226,7 +226,7 @@ static void handle_key(struct gui_event *e) {
 
 int main(int argc, char **argv) {
     if (argc > 1 && argv[1][0] == '/') chdir(argv[1]);     /* "Terminalde Ac": bu klasorde basla */
-    win = ui_open_ex("Terminal", 84 * FONT_W + 2 * PAD, 26 * FONT_H + 2 * PAD, WIN_RESIZABLE);
+    win = ui_open_ex(_("Terminal"), 84 * FONT_W + 2 * PAD, 26 * FONT_H + 2 * PAD, WIN_RESIZABLE);
     if (!win) return 1;
     int in[2], out[2];
     if (pipe(in, 0) < 0 || pipe(out, O_NONBLOCK) < 0) return 1;
@@ -245,7 +245,7 @@ int main(int argc, char **argv) {
     in_w = in[1];
     out_r = out[0];
     clear_line(0);
-    if (sh_pid < 0) feed("Kabuk baslatilamadi.\n", 21);
+    if (sh_pid < 0) feed(_("Kabuk baslatilamadi.\n"), 21);
     render();
 
     for (;;) {

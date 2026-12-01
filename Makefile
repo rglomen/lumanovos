@@ -55,6 +55,11 @@ PROGS    := $(wildcard systemapp/*.c app/*.c system/windowserver/*.c)
 BINS     := $(addprefix $(BUILD)/bin/,$(basename $(notdir $(PROGS))))
 ROOTFS   := $(shell find rootfs -type f)
 
+.PHONY: dil
+# ceviri: kaynaklardan sablon uret, dil dosyalarini denetle (docs/DIL.md)
+dil:
+	@python3 -I tools/dil.py cikar && python3 -I tools/dil.py kontrol && python3 -I tools/dil.py durum
+
 .PHONY: all uefi run run-uefi run-nogui run-ahci run-usb run-iso iso dist clean linux hazirla lnx run-lnx run-lnx-kabuk lnx-iso run-lnx-iso
 .SECONDARY:
 all: $(BUILD)/.boot-stamp $(BUILD)/.fs-stamp $(BUILD)/efiboot.img

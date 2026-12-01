@@ -293,7 +293,8 @@ enum { WMCTL_WALLPAPER_GET = 1, WMCTL_WALLPAPER_SET, WMCTL_POWEROFF, WMCTL_LOCK,
        WMCTL_USER_LOCK,       /* str: ad -> hesabi kilitle (yonetici; or. root'u devre disi birak) */
        WMCTL_USER_LOCKED,     /* str: ad -> 1 kilitli */
        WMCTL_AUTH,            /* str: "yonetici:parola" -> cagiran surece 5 dk yonetici yetkisi */
-       WMCTL_IS_ADMIN };      /* -> 1: cagiran yonetici (ya da yetki verilmis) */
+       WMCTL_IS_ADMIN,        /* -> 1: cagiran yonetici (ya da yetki verilmis) */
+       WMCTL_SET_LANG };      /* str: dil kodu -> sistem geneli varsayilan dil (yonetici; giris ekrani) */
 enum { ROOTOP_DHCP = 1, ROOTOP_NTP };
 #define SHARE_ON      1
 #define SHARE_HAS_PW  2

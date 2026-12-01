@@ -539,6 +539,7 @@ dri/.* 0:44 660
     c.tree(os.path.join(ROOT, "rootfs", "etc"), "etc", skip=("etc/kullanicilar", "etc/parolalar"))
     c.tree(os.path.join(ROOT, "rootfs", "home"), "home")
     c.tree(os.path.join(ROOT, "rootfs", "usr/share/fonts"), "usr/share/fonts")
+    c.tree(os.path.join(ROOT, "rootfs", "usr/share/lumanov"), "usr/share/lumanov")    # dil dosyalari
     font = vga_font(pk)
     if font:
         c.file("usr/share/lumanov/vgafont.bin", font)

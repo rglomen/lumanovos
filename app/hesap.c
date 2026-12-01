@@ -84,7 +84,7 @@ static void draw(window_t *w) {
     canvas_t *c = &w->c;
     gfx_fill(c, 0, 0, w->w, w->h, RGB(28, 28, 30));
     char txt[32];
-    if (error) snprintf(txt, sizeof txt, "Hata");
+    if (error) snprintf(txt, sizeof txt, _("Hata"));
     else format(entering ? cur : (op ? acc : cur), txt, sizeof txt);
     int sc = utf8_len(txt) <= 9 ? 3 : 2;
     int tw = gfx_text_width_scaled(txt, sc);
@@ -108,7 +108,7 @@ static void draw(window_t *w) {
 }
 
 int main(void) {
-    window_t *w = ui_open("Hesap Makinesi", 4 * BW + 5 * GAP, TOP + 5 * BH + 6 * GAP);
+    window_t *w = ui_open(_("Hesap Makinesi"), 4 * BW + 5 * GAP, TOP + 5 * BH + 6 * GAP);
     if (!w) return 1;
     for (;;) {
         draw(w);

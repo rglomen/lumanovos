@@ -9,13 +9,13 @@ static void ciz(window_t *w) {
     char s[32];
     snprintf(s, sizeof s, "%d", sayi);
     ui_text_center(c, rect_make(0, 30, w->w, 40), s, UI_TEXT);
-    ui_button(c, rect_make(20, 100, 120, 36), "Arttir", true);
-    ui_button(c, rect_make(160, 100, 120, 36), "Sifirla", false);
+    ui_button(c, rect_make(20, 100, 120, 36), _("Arttir"), true);
+    ui_button(c, rect_make(160, 100, 120, 36), _("Sifirla"), false);
     ui_flush(w);                                                 /* ekrana gonder */
 }
 
 int main(void) {
-    window_t *w = ui_open("Sayac", 300, 160);
+    window_t *w = ui_open(_("Sayac"), 300, 160);
     if (!w) return 1;
     for (;;) {
         ciz(w);

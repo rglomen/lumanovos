@@ -150,7 +150,7 @@ static void open_current(void) {
     err_msg[0] = '\0';
     close_media();
     if (nfiles <= 0) {
-        snprintf(err_msg, sizeof err_msg, "Bu klasörde medya (.mp4, .avi, .lmv, .wav) bulunamadı.");
+        snprintf(err_msg, sizeof err_msg, _("Bu klasörde medya (.mp4, .avi, .lmv, .wav) bulunamadı."));
         return;
     }
     char full[LUM_PATH_MAX];
@@ -158,7 +158,7 @@ static void open_current(void) {
 
     if (has_ext_ci(files[cur_idx], ".wav")) {
         if (!codec_load_wav(full, &wav, &media_bytes)) {
-            snprintf(err_msg, sizeof err_msg, "Ses dosyası açılamadı: %s", files[cur_idx]);
+            snprintf(err_msg, sizeof err_msg, _("Ses dosyası açılamadı: %s"), files[cur_idx]);
             return;
         }
         is_audio_only = true;
@@ -169,11 +169,11 @@ static void open_current(void) {
         if (vid.total_frames < 1) vid.total_frames = 1;
         vid.cur_frame = 1;
         vid.canvas = calloc((size_t)vid.width * vid.height, 4);
-        vid.codec_name = "WAV PCM Ses";
+        vid.codec_name = _("WAV PCM Ses");
         render_audio_visualizer(0);
     } else {
         if (!codec_video_open_file(&vid, full, &media_bytes)) {
-            snprintf(err_msg, sizeof err_msg, "Video açılamadı: %s", files[cur_idx]);
+            snprintf(err_msg, sizeof err_msg, _("Video açılamadı: %s"), files[cur_idx]);
             return;
         }
         codec_video_next_frame(&vid);
@@ -182,7 +182,7 @@ static void open_current(void) {
     playing = true;
     sync_audio_from_frame();
     char title[64];
-    snprintf(title, sizeof title, "%s — Videolar", files[cur_idx]);
+    snprintf(title, sizeof title, _("%s — Videolar"), files[cur_idx]);
     ui_title(win, title);
 }
 
@@ -241,13 +241,13 @@ static void draw(void) {
         char info[140], sz[16];
         format_size(media_bytes, sz, sizeof sz);
         if (is_audio_only && wav.pcm) {
-            snprintf(info, sizeof info, "%s  (%d/%d)   •   %s (%u Hz, %d-bit %s)   •   %s",
+            snprintf(info, sizeof info, _("%s  (%d/%d)   •   %s (%u Hz, %d-bit %s)   •   %s"),
                      files[cur_idx], cur_idx + 1, nfiles, vid.codec_name, wav.rate, wav.bits,
-                     wav.channels == 2 ? "Stereo" : "Mono", sz);
+                     wav.channels == 2 ? _("Stereo") : _("Mono"), sz);
         } else if (vid.canvas) {
-            snprintf(info, sizeof info, "%s  (%d/%d)   •   %s%s   •   %d×%d @ %d FPS (%s)",
+            snprintf(info, sizeof info, _("%s  (%d/%d)   •   %s%s   •   %d×%d @ %d FPS (%s)"),
                      files[cur_idx], cur_idx + 1, nfiles, vid.codec_name,
-                     vid.audio_pcm ? " + Ses" : "", vid.width, vid.height, vid.fps, sz);
+                     vid.audio_pcm ? _(" + Ses") : "", vid.width, vid.height, vid.fps, sz);
         } else {
             snprintf(info, sizeof info, "%s", files[cur_idx]);
         }
@@ -256,7 +256,7 @@ static void draw(void) {
 
     rect_t stage = rect_make(0, TOP_H, W, H - TOP_H - BOT_H);
     if (!vid.canvas) {
-        ui_text_center(c, stage, err_msg[0] ? err_msg : "Medya yok", RGB(150, 150, 160));
+        ui_text_center(c, stage, err_msg[0] ? err_msg : _("Medya yok"), RGB(150, 150, 160));
     } else {
         int mw = stage.w - 20, mh = stage.h - 16;
         if (mw < 16) mw = 16;
@@ -285,23 +285,23 @@ static void draw(void) {
         gfx_circle(c, sb.x + fill_w, sb.y + 7, 3, UI_ACCENT);
     }
 
-    ui_button(c, btn_play(), playing ? "Duraklat" : "Oynat", playing);
-    ui_button(c, btn_rew(), "Başa Sar", false);
-    ui_button(c, btn_loop(), looping ? "Tekrar: Açık" : "Tekrar: Kapalı", looping);
+    ui_button(c, btn_play(), playing ? _("Duraklat") : _("Oynat"), playing);
+    ui_button(c, btn_rew(), _("Başa Sar"), false);
+    ui_button(c, btn_loop(), looping ? _("Tekrar: Açık") : _("Tekrar: Kapalı"), looping);
     ui_button(c, btn_spd(), speed_lbl[speed_idx], false);
 
     if (vid.canvas) {
         char t1[16], t2[16], tc[80];
         fmt_time(shown_f, vid.fps, t1, sizeof t1);
         fmt_time(vid.total_frames, vid.fps, t2, sizeof t2);
-        snprintf(tc, sizeof tc, "%s / %s   (Kare %d / %d)", t1, t2, shown_f + 1, vid.total_frames);
+        snprintf(tc, sizeof tc, _("%s / %s   (Kare %d / %d)"), t1, t2, shown_f + 1, vid.total_frames);
         ui_text_clip(c, 206, H - 30, W - 386, tc, RGB(200, 200, 210));
     }
     ui_flush(win);
 }
 
 int main(int argc, char **argv) {
-    win = ui_open_ex("Videolar", 760, 490, WIN_RESIZABLE);
+    win = ui_open_ex(_("Videolar"), 760, 490, WIN_RESIZABLE);
     if (!win) return 1;
     if (argc > 1) {
         struct lum_stat st;

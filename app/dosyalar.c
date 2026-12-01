@@ -26,8 +26,8 @@
 #define TRANSP   0x00FF00FEu
 
 enum { T_DIR, T_IMAGE, T_VIDEO, T_AUDIO, T_TEXT, T_HTML, T_ARCHIVE, T_CODE, T_DOC, T_OTHER };
-static const char *kind_name[] = {"Klasör", "Resim", "Video", "Ses", "Metin", "Web sayfası", "Arşiv", "Kaynak kodu",
-                                  "Belge", "Dosya"};
+static const char *kind_name[] = {N_("Klasör"), N_("Resim"), N_("Video"), N_("Ses dosyası"), N_("Metin"), N_("Web sayfası"), N_("Arşiv"), N_("Kaynak kodu"),
+                                  N_("Belge"), N_("Dosya")};
 static const uint32_t kind_col[] = {0, RGB(175, 82, 222), RGB(255, 55, 95), RGB(255, 149, 0), RGB(120, 120, 130),
                                     RGB(10, 132, 255), RGB(162, 132, 94), RGB(48, 176, 99), RGB(0, 122, 255),
                                     RGB(142, 142, 147)};
@@ -115,8 +115,8 @@ static void fmt_date(uint64_t t, char *out, size_t n) {
     if (!t) { snprintf(out, n, "-"); return; }
     struct tm_lite tm;
     time_to_tm(t + (uint64_t)(int64_t)tz_off, &tm);
-    static const char *mon[] = {"", "Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"};
-    snprintf(out, n, "%d %s %d %02d:%02d", tm.day, mon[tm.mon >= 1 && tm.mon <= 12 ? tm.mon : 0], tm.year, tm.hour, tm.min);
+    static const char *mon[] = {"", N_("Oca"), N_("Şub"), N_("Mar"), N_("Nis"), N_("May"), N_("Haz"), N_("Tem"), N_("Ağu"), N_("Eyl"), N_("Eki"), N_("Kas"), N_("Ara")};
+    snprintf(out, n, "%d %s %d %02d:%02d", tm.day, _(mon[tm.mon >= 1 && tm.mon <= 12 ? tm.mon : 0]), tm.year, tm.hour, tm.min);
 }
 
 static bool in_trash(void) { return !strcmp(cwd, trash_path); }
@@ -179,18 +179,18 @@ static bool nonempty(const char *p) { struct lum_dirent e; return readdir(p, 0, 
 
 static void build_sidebar(void) {
     nsb = 0;
-    sb_add("Favoriler", 0, 0, true);
-    sb_add("Ana Klasör", home_path, 0, false);
-    static const char *sub[] = {"Masaüstü", "Belgeler", "İndirilenler", "Resimler", "Videolar"};
+    sb_add(_("Favoriler"), 0, 0, true);
+    sb_add(_("Ana Klasör"), home_path, 0, false);
+    static const char *sub[] = {N_("Masaüstü"), N_("Belgeler"), N_("İndirilenler"), N_("Resimler"), N_("Videolar")};
     for (unsigned i = 0; i < 5; i++) {
         char p[LUM_PATH_MAX];
         path_in(p, home_path, sub[i]);
-        if (is_dir(p)) sb_add(sub[i], p, 0, false);
+        if (is_dir(p)) sb_add(_(sub[i]), p, 0, false);
     }
-    sb_add("Konumlar", 0, 0, true);
-    sb_add("Bilgisayar", "/", ICON_DISK, false);
+    sb_add(_("Konumlar"), 0, 0, true);
+    sb_add(_("Bilgisayar"), "/", ICON_DISK, false);
 #ifdef LUM_LINUX
-    if (is_dir("/veri") && nonempty("/veri")) sb_add("Kalıcı Veri", "/veri", ICON_DISK, false);
+    if (is_dir("/veri") && nonempty("/veri")) sb_add(_("Kalıcı Veri"), "/veri", ICON_DISK, false);
     static const char *mp[] = {"/media", "/mnt", "/run/media"};
     for (unsigned i = 0; i < 3; i++) {
         if (!is_dir(mp[i])) continue;
@@ -205,7 +205,7 @@ static void build_sidebar(void) {
         }
     }
 #endif
-    sb_add("Çöp Kutusu", trash_path, ICON_TRASH, false);
+    sb_add(_("Çöp Kutusu"), trash_path, ICON_TRASH, false);
 }
 
 static rect_t sb_rect(int i) {
@@ -296,7 +296,7 @@ static void update_status(void) {
     char f[16];
     format_size(free_bytes, f, sizeof f);
     if (!n) {
-        snprintf(status, sizeof status, "%d öğe%s  •  %s boş", nvis, search.text[0] ? " (arama)" : "", f);
+        snprintf(status, sizeof status, search.text[0] ? _("%d öğe (arama)  •  %s boş") : _("%d öğe  •  %s boş"), nvis, f);
         return;
     }
     uint64_t bytes = 0;
@@ -305,9 +305,9 @@ static void update_status(void) {
     format_size(bytes, b, sizeof b);
     if (n == 1 && cur >= 0 && E(cur)->sel) {
         struct entry *e = E(cur);
-        if (e->type == FT_DIR) snprintf(status, sizeof status, "\"%s\" — klasör", e->name);
-        else snprintf(status, sizeof status, "\"%s\" — %s, %s", e->name, kind_name[e->kind], b);
-    } else snprintf(status, sizeof status, "%d / %d öğe seçildi%s%s", n, nvis, bytes ? "  •  " : "", bytes ? b : "");
+        if (e->type == FT_DIR) snprintf(status, sizeof status, _("\"%s\" — klasör"), e->name);
+        else snprintf(status, sizeof status, "\"%s\" — %s, %s", e->name, _(kind_name[e->kind]), b);
+    } else snprintf(status, sizeof status, _("%d / %d öğe seçildi%s%s"), n, nvis, bytes ? "  •  " : "", bytes ? b : "");
 }
 
 static void free_entries(void) {
@@ -357,15 +357,15 @@ static void load(void) {
 
 static void set_title(void) {
     const char *base = strrchr(cwd, '/');
-    ui_title(win, in_trash() ? "Çöp Kutusu" : !strcmp(cwd, "/") ? "Bilgisayar" :
-                  !strcmp(cwd, home_path) ? "Ana Klasör" : base + 1);
+    ui_title(win, in_trash() ? _("Çöp Kutusu") : !strcmp(cwd, "/") ? _("Bilgisayar") :
+                  !strcmp(cwd, home_path) ? _("Ana Klasör") : base + 1);
 }
 
 static void go_ex(const char *path, bool record) {
-    if (!is_dir(path)) { snprintf(status, sizeof status, "Açılamadı: %s", path); return; }
+    if (!is_dir(path)) { snprintf(status, sizeof status, _("Açılamadı: %s"), path); return; }
     struct lum_dirent probe;
     int pr = readdir(path, 0, &probe);
-    if (pr < 0) { snprintf(status, sizeof status, "\"%s\" açılamadı: %s", path, strerror(pr)); return; }
+    if (pr < 0) { snprintf(status, sizeof status, _("\"%s\" açılamadı: %s"), path, strerror(pr)); return; }
     if (record && strcmp(path, cwd)) {
         if (nback == 16) { memmove(back_stack[0], back_stack[1], 15 * sizeof back_stack[0]); nback--; }
         snprintf(back_stack[nback++], LUM_PATH_MAX, "%s", cwd);
@@ -491,7 +491,7 @@ static void open_path(const char *p, int kind) {
         char *argv[] = {"firefox", url, 0};
         spawn("/bin/firefox", argv, SPAWN_DETACH);
     } else if (kind == T_ARCHIVE) {
-        snprintf(status, sizeof status, "Arşivler henüz açılamıyor: Terminal'de 'tar' kullanabilirsin.");
+        snprintf(status, sizeof status, _("Arşivler henüz açılamıyor: Terminal'de 'tar' kullanabilirsin."));
     } else {
         char *argv[] = {"notdefteri", (char *)p, 0};
         spawn("/bin/notdefteri", argv, SPAWN_DETACH);
@@ -517,11 +517,11 @@ static void open_terminal(const char *dir) {
 
 static void new_item(bool folder) {
     char n[64], p[LUM_PATH_MAX];
-    unique_in(cwd, folder ? "yeni klasör" : "yeni belge.txt", n);
+    unique_in(cwd, folder ? _("yeni klasör") : _("yeni belge.txt"), n);
     path_in(p, cwd, n);
     int r = folder ? mkdir(p) : open(p, O_WRONLY | O_CREAT | O_TRUNC);
     if (!folder && r >= 0) close(r);
-    if (r < 0) { snprintf(status, sizeof status, "Oluşturulamadı: %s", strerror(r)); return; }
+    if (r < 0) { snprintf(status, sizeof status, _("Oluşturulamadı: %s"), strerror(r)); return; }
     search.text[0] = 0; search.len = 0;
     load();
     for (int v = 0; v < nvis; v++) if (!strcmp(E(v)->name, n)) {
@@ -543,17 +543,17 @@ static void start_rename(void) {
 static void finish_rename(void) {
     renaming = false;
     if (cur < 0 || cur >= nvis || !field.len || !strcmp(field.text, E(cur)->name)) return;
-    if (strchr(field.text, '/')) { snprintf(status, sizeof status, "Ad '/' içeremez."); return; }
+    if (strchr(field.text, '/')) { snprintf(status, sizeof status, _("Ad '/' içeremez.")); return; }
     char a[LUM_PATH_MAX], b[LUM_PATH_MAX], name[64];
     snprintf(name, sizeof name, "%s", field.text);
     path_in(a, cwd, E(cur)->name);
     path_in(b, cwd, name);
     struct lum_stat st;
-    if (stat(b, &st) == 0) { snprintf(status, sizeof status, "\"%s\" zaten var.", name); return; }
+    if (stat(b, &st) == 0) { snprintf(status, sizeof status, _("\"%s\" zaten var."), name); return; }
     int r = rename(a, b);
     for (int v = 0; v < nvis; v++) E(v)->sel = false;
     load();
-    if (r < 0) { snprintf(status, sizeof status, "Yeniden adlandırılamadı: %s", strerror(r)); return; }
+    if (r < 0) { snprintf(status, sizeof status, _("Yeniden adlandırılamadı: %s"), strerror(r)); return; }
     for (int v = 0; v < nvis; v++) if (!strcmp(E(v)->name, name)) select_only(v);
 }
 
@@ -575,11 +575,11 @@ static void trash_sel(void) {
         if (r < 0) { failed++; err = r; } else done++;
     }
     load();
-    if (failed) snprintf(status, sizeof status, "%d öğe %s: %s", failed, tr ? "silinemedi" : "çöpe atılamadı", strerror(err));
+    if (failed) snprintf(status, sizeof status, tr ? _("%d öğe silinemedi: %s") : _("%d öğe çöpe atılamadı: %s"), failed, strerror(err));
     else if (done) {
         char b[96];
-        snprintf(b, sizeof b, tr ? "%d öğe kalıcı olarak silindi." : "%d öğe Çöp Kutusu'na taşındı.", done);
-        if (!tr) notify("Çöpe atıldı", b, ICON_TRASH);
+        snprintf(b, sizeof b, tr ? _("%d öğe kalıcı olarak silindi.") : _("%d öğe Çöp Kutusu'na taşındı."), done);
+        if (!tr) notify(_("Çöpe atıldı"), b, ICON_TRASH);
         snprintf(status, sizeof status, "%s", b);
     }
 }
@@ -594,7 +594,7 @@ static void empty_trash(void) {
         n++;
     }
     load();
-    snprintf(status, sizeof status, "Çöp Kutusu boşaltıldı (%d öğe).", n);
+    snprintf(status, sizeof status, _("Çöp Kutusu boşaltıldı (%d öğe)."), n);
 }
 
 /* pano: "lumanov-dosyalar\nkopyala|kes\n/yol1\n/yol2..." (diger Dosyalar pencereleri de okur) */
@@ -611,7 +611,8 @@ static void clip_sel(bool cut) {
     }
     if (!n) return;
     clip_set(b, o);
-    snprintf(status, sizeof status, "%d öğe %s. Hedef klasörde Ctrl+V ile yapıştır.", n, cut ? "kesildi" : "kopyalandı");
+    snprintf(status, sizeof status, cut ? _("%d öğe kesildi. Hedef klasörde Ctrl+V ile yapıştır.")
+                                        : _("%d öğe kopyalandı. Hedef klasörde Ctrl+V ile yapıştır."), n);
 }
 
 static bool clip_has_files(void) {
@@ -623,7 +624,7 @@ static bool clip_has_files(void) {
 static void paste(void) {
     static char b[8192];
     int n = clip_get(b, sizeof b - 1);
-    if (n <= 0 || strncmp(b, CLIP_MAGIC, strlen(CLIP_MAGIC))) { snprintf(status, sizeof status, "Panoda dosya yok."); return; }
+    if (n <= 0 || strncmp(b, CLIP_MAGIC, strlen(CLIP_MAGIC))) { snprintf(status, sizeof status, _("Panoda dosya yok.")); return; }
     b[n] = 0;
     char *l = b + strlen(CLIP_MAGIC);
     char *e = strchr(l, '\n');
@@ -648,8 +649,8 @@ static void paste(void) {
                 if (!strcmp(parent, cwd)) {
                     char t[64];
                     const char *dot = strrchr(base, '.');
-                    if (dot && dot != base) snprintf(t, sizeof t, "%.*s kopya%s", (int)(dot - base), base, dot);
-                    else snprintf(t, sizeof t, "%s kopya", base);
+                    if (dot && dot != base) snprintf(t, sizeof t, _("%.*s kopya%s"), (int)(dot - base), base, dot);
+                    else snprintf(t, sizeof t, _("%s kopya"), base);
                     unique_in(cwd, t, name);
                 } else unique_in(cwd, base, name);
                 path_in(dst, cwd, name);
@@ -664,8 +665,8 @@ static void paste(void) {
     load();
     for (int v = 0; v < nvis; v++) if (last[0] && !strcmp(E(v)->name, last)) { cur = anchor = v; E(v)->sel = true; ensure_visible(v); }
     update_status();
-    if (fail) snprintf(status, sizeof status, "%d öğe yapıştırıldı, %d başarısız: %s", ok, fail, strerror(err));
-    else snprintf(status, sizeof status, "%d öğe %s.", ok, cut ? "taşındı" : "kopyalandı");
+    if (fail) snprintf(status, sizeof status, _("%d öğe yapıştırıldı, %d başarısız: %s"), ok, fail, strerror(err));
+    else snprintf(status, sizeof status, cut ? _("%d öğe taşındı.") : _("%d öğe kopyalandı."), ok);
 }
 
 static void duplicate_sel(void) {
@@ -731,30 +732,30 @@ static void draw_info(canvas_t *c) {
     if (e->type == FT_DIR) gfx_icon_folder(c, r.x + 20, r.y + 18, 48);
     else gfx_icon_file(c, r.x + 20, r.y + 18, 48);
     ui_text_clip(c, r.x + 82, r.y + 24, r.w - 100, e->name, UI_TEXT);
-    gfx_text(c, r.x + 82, r.y + 44, kind_name[e->kind], UI_DIM);
+    gfx_text(c, r.x + 82, r.y + 44, _(kind_name[e->kind]), UI_DIM);
     gfx_fill(c, r.x + 16, r.y + 80, r.w - 32, 1, UI_LINE);
     struct lum_stat st;
     bool ok = stat(p, &st) == 0;
     char sz[16];
     format_size(info_bytes, sz, sizeof sz);
-    static const char *labels[6] = {"Boyut", "İçerik", "Konum", "Sahibi", "İzinler", "Değiştirilme"};
+    static const char *labels[6] = {N_("Boyut"), N_("İçerik"), N_("Konum"), N_("Sahibi"), N_("İzinler"), N_("Değiştirilme")};
     char vals[6][96];
-    snprintf(vals[0], 96, "%s (%lu bayt)%s", sz, (unsigned long)info_bytes, info_more ? "+" : "");
-    if (e->type == FT_DIR) snprintf(vals[1], 96, "%lu öğe%s", (unsigned long)info_files, info_more ? " (ve fazlası)" : "");
-    else snprintf(vals[1], 96, "%s", ext_label(e->name)[0] ? ext_label(e->name) : "Uzantısız dosya");
+    snprintf(vals[0], 96, _("%s (%lu bayt)%s"), sz, (unsigned long)info_bytes, info_more ? "+" : "");
+    if (e->type == FT_DIR) snprintf(vals[1], 96, _("%lu öğe%s"), (unsigned long)info_files, info_more ? _(" (ve fazlası)") : "");
+    else snprintf(vals[1], 96, "%s", ext_label(e->name)[0] ? ext_label(e->name) : _("Uzantısız dosya"));
     snprintf(vals[2], 96, "%s", cwd);
     struct user u;
-    if (ok && user_by_uid((int)st.uid, &u) == 0) snprintf(vals[3], 96, "%s (uid %u)", u.name, st.uid);
-    else snprintf(vals[3], 96, "uid %u", ok ? st.uid : 0);
+    if (ok && user_by_uid((int)st.uid, &u) == 0) snprintf(vals[3], 96, _("%s (uid %u)"), u.name, st.uid);
+    else snprintf(vals[3], 96, _("uid %u"), ok ? st.uid : 0);
     char perm[10] = "---------";
     for (int k = 0; k < 9 && ok; k++) if (st.mode & (0400u >> k)) perm[k] = "rwx"[k % 3];
     snprintf(vals[4], 96, "%s  (%03o)", perm, ok ? st.mode & 0777 : 0);
     fmt_date(ok ? st.mtime : e->mtime, vals[5], 96);
     for (int i = 0; i < 6; i++) {
-        gfx_text(c, r.x + 20, r.y + 94 + i * 26, labels[i], UI_DIM);
+        gfx_text(c, r.x + 20, r.y + 94 + i * 26, _(labels[i]), UI_DIM);
         ui_text_clip(c, r.x + 124, r.y + 94 + i * 26, r.w - 144, vals[i], UI_TEXT);
     }
-    ui_button(c, info_close(), "Kapat", true);
+    ui_button(c, info_close(), _("Kapat"), true);
 }
 
 /* ------------------------------------------------------------ onizleme */
@@ -810,7 +811,7 @@ static void draw_kind_icon(canvas_t *c, int x, int y, int s, struct entry *e) {
 /* adres cubugu parcalari (cizim ve tiklama ayni hesabi kullanir) */
 static int crumbs(char segs[][64], int *first) {
     int ns = 0;
-    snprintf(segs[ns++], 64, "Bilgisayar");
+    snprintf(segs[ns++], 64, _("Bilgisayar"));
     if (strcmp(cwd, "/")) {
         char tmp[LUM_PATH_MAX];
         snprintf(tmp, sizeof tmp, "%s", cwd + 1);
@@ -869,7 +870,7 @@ static void draw_toolbar(canvas_t *c) {
         gfx_text(c, tx, s.y + 6, search.text, UI_TEXT);
         if (searching) gfx_fill(c, tx + tw + 1, s.y + 5, 1, 18, UI_ACCENT);
     } else {
-        gfx_text(c, s.x + 30, s.y + 6, "Bu klasörde ara", UI_DIM);
+        gfx_text(c, s.x + 30, s.y + 6, _("Bu klasörde ara"), UI_DIM);
         if (searching) gfx_fill(c, s.x + 28, s.y + 5, 1, 18, UI_ACCENT);
     }
     c->clip = o;
@@ -899,12 +900,12 @@ static void draw_header(canvas_t *c) {
     rect_t a = content();
     gfx_fill(c, a.x, a.y, a.w, HEAD_H, UI_PANEL);
     gfx_fill(c, a.x, a.y + HEAD_H - 1, a.w, 1, UI_LINE);
-    static const char *h[4] = {"Ad", "Boyut", "Tür", "Değiştirilme"};
+    static const char *h[4] = {N_("Ad"), N_("Boyut"), N_("Tür"), N_("Değiştirilme")};
     for (int i = 0; i < 4; i++) {
         if (i) gfx_fill(c, col_x(i) - 8, a.y + 5, 1, HEAD_H - 10, UI_LINE);
-        gfx_text_bold(c, col_x(i), a.y + 5, h[i], sort_key == i ? UI_TEXT : UI_DIM);
+        gfx_text_bold(c, col_x(i), a.y + 5, _(h[i]), sort_key == i ? UI_TEXT : UI_DIM);
         if (sort_key == i) {                             /* siralama oku */
-            int ax = col_x(i) + gfx_text_width_bold(h[i]) + 8, ay = a.y + 10;
+            int ax = col_x(i) + gfx_text_width_bold(_(h[i])) + 8, ay = a.y + 10;
             for (int k = 0; k < 4; k++) gfx_fill(c, ax + k, sort_desc ? ay + k : ay + 3 - k, 7 - 2 * k, 1, UI_DIM);
         }
     }
@@ -923,7 +924,7 @@ static void draw_items(canvas_t *c) {
     rect_t old = c->clip;
     gfx_clip(c, rect_intersect(old, body));
     thumbs_this_frame = 0;
-    if (!nvis) ui_text_center(c, body, search.text[0] ? "Aramayla eşleşen öğe yok" : in_trash() ? "Çöp Kutusu boş" : "Bu klasör boş", UI_DIM);
+    if (!nvis) ui_text_center(c, body, search.text[0] ? _("Aramayla eşleşen öğe yok") : in_trash() ? _("Çöp Kutusu boş") : _("Bu klasör boş"), UI_DIM);
     for (int v = 0; v < nvis; v++) {
         rect_t r = item_rect(v);
         if (r.y + r.h < body.y) continue;
@@ -945,7 +946,7 @@ static void draw_items(canvas_t *c) {
             if (e->type == FT_DIR) snprintf(t, sizeof t, "—");
             else format_size(e->size, t, sizeof t);
             gfx_text(c, x1, r.y + 4, t, UI_DIM);
-            gfx_text(c, col_x(2), r.y + 4, kind_name[e->kind], UI_DIM);
+            gfx_text(c, col_x(2), r.y + 4, _(kind_name[e->kind]), UI_DIM);
             fmt_date(e->mtime, t, sizeof t);
             ui_text_clip(c, col_x(3), r.y + 4, a.x + a.w - col_x(3) - 8, t, UI_DIM);
             continue;
@@ -1017,7 +1018,7 @@ static void draw(void) {
     gfx_fill(c, SIDE_W, Hd - STATUS_H, Wd - SIDE_W, STATUS_H, UI_PANEL);
     gfx_fill(c, SIDE_W, Hd - STATUS_H, Wd - SIDE_W, 1, UI_LINE);
     int sw = Wd - SIDE_W - 24;
-    if (in_trash() && nall) { ui_button(c, btn_empty(), "Çöpü Boşalt", false); sw -= 140; }
+    if (in_trash() && nall) { ui_button(c, btn_empty(), _("Çöpü Boşalt"), false); sw -= 140; }
     ui_text_clip(c, SIDE_W + 12, Hd - STATUS_H + 5, sw, status, UI_DIM);
     ui_menu_draw(&ctx, c);
     draw_info(c);
@@ -1055,24 +1056,24 @@ static void right_click(int x, int y) {
         if (!E(v)->sel) select_only(v);
         cur = v;
         bool one = nsel() == 1;
-        ctx_add("Aç", C_OPEN);
-        ctx_add("Kes", C_CUT);
-        ctx_add("Kopyala", C_COPY);
-        ctx_add("Çoğalt", C_DUP);
-        if (one) ctx_add("Yeniden Adlandır", C_RENAME);
-        ctx_add(in_trash() ? "Kalıcı Olarak Sil" : "Çöp Kutusuna Taşı", C_TRASH);
-        if (one) ctx_add("Bilgi Al", C_INFO);
-        if (one && E(v)->type == FT_DIR) ctx_add("Terminalde Aç", C_TERM);
+        ctx_add(_("Aç"), C_OPEN);
+        ctx_add(_("Kes"), C_CUT);
+        ctx_add(_("Kopyala"), C_COPY);
+        ctx_add(_("Çoğalt"), C_DUP);
+        if (one) ctx_add(_("Yeniden Adlandır"), C_RENAME);
+        ctx_add(in_trash() ? _("Kalıcı Olarak Sil") : _("Çöp Kutusuna Taşı"), C_TRASH);
+        if (one) ctx_add(_("Bilgi Al"), C_INFO);
+        if (one && E(v)->type == FT_DIR) ctx_add(_("Terminalde Aç"), C_TERM);
     } else {
         select_only(-1);
-        ctx_add("Yeni Klasör", C_NEWDIR);
-        ctx_add("Yeni Belge", C_NEWDOC);
-        if (clip_has_files()) ctx_add("Yapıştır", C_PASTE);
-        ctx_add(list_view ? "Simge Görünümü" : "Liste Görünümü", C_VIEW);
-        ctx_add(show_hidden ? "Gizli Dosyaları Gizle" : "Gizli Dosyaları Göster", C_HIDDEN);
-        ctx_add("Terminalde Aç", C_TERM);
-        if (in_trash() && nall) ctx_add("Çöpü Boşalt", C_EMPTY);
-        ctx_add("Yenile", C_REFRESH);
+        ctx_add(_("Yeni Klasör"), C_NEWDIR);
+        ctx_add(_("Yeni Belge"), C_NEWDOC);
+        if (clip_has_files()) ctx_add(_("Yapıştır"), C_PASTE);
+        ctx_add(list_view ? _("Simge Görünümü") : _("Liste Görünümü"), C_VIEW);
+        ctx_add(show_hidden ? _("Gizli Dosyaları Gizle") : _("Gizli Dosyaları Göster"), C_HIDDEN);
+        ctx_add(_("Terminalde Aç"), C_TERM);
+        if (in_trash() && nall) ctx_add(_("Çöpü Boşalt"), C_EMPTY);
+        ctx_add(_("Yenile"), C_REFRESH);
     }
     ctx_target = v;
     ui_menu_open(&ctx, win, x, y);
@@ -1257,7 +1258,7 @@ int main(int argc, char **argv) {
     tz_off = (int)si.tz_offset;
     snprintf(home_path, sizeof home_path, "%s", home_dir());
     snprintf(trash_path, sizeof trash_path, "%s/.cop", home_path);
-    win = ui_open_ex("Dosyalar", 880, 540, WIN_RESIZABLE);
+    win = ui_open_ex(_("Dosyalar"), 880, 540, WIN_RESIZABLE);
     if (!win) return 1;
     build_sidebar();
     const char *start = argc > 1 ? argv[1] : home_path;
