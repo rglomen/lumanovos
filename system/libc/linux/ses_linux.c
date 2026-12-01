@@ -89,8 +89,10 @@ static bool hw_params(int fd) {
     return S3(L_ioctl, fd, 0xC2604111 /* HW_PARAMS */, hp) == 0 && S3(L_ioctl, fd, 0x4140 /* PREPARE */, 0) == 0;
 }
 
-static void pcm_yaz(int fd, const int16_t *s, uint32_t frames) {
+/* owner > 0: o surec (sesi baslatan uygulama) olurse calma durur */
+static void pcm_yaz(int fd, const int16_t *s, uint32_t frames, int owner) {
     while (frames) {
+        if (owner > 0 && S2(L_kill, owner, 0) == -3 /* ESRCH */) { S3(L_ioctl, fd, 0x4143 /* DROP */, 0); return; }
         uint32_t n = frames > 4096 ? 4096 : frames;
         struct { long result; const void *buf; unsigned long frames; } x = {0, s, n};
         long r = S3(L_ioctl, fd, 0x40184150 /* WRITEI_FRAMES */, &x);
@@ -204,7 +206,7 @@ static void stop_play(struct ses_durum *d) {
 }
 
 /* frames (48 kHz stereo) arka planda cal; ms cinsinden sure doner */
-static long play_bg(int16_t *pcm, uint32_t frames) {
+static long play_bg(int16_t *pcm, uint32_t frames, int owner) {
     struct ses_durum d;
     durum_oku(&d);
     stop_play(&d);
@@ -224,7 +226,7 @@ static long play_bg(int16_t *pcm, uint32_t frames) {
         write(fds[1], &me, sizeof me);
         close(fds[1]);
         int fd = pcm_ac(0, 0);
-        if (fd >= 0 && hw_params(fd)) pcm_yaz(fd, pcm, frames);
+        if (fd >= 0 && hw_params(fd)) pcm_yaz(fd, pcm, frames, owner);
         S1(L_exit_group, 0);
     }
     close(fds[1]);
@@ -278,7 +280,7 @@ long sound_call(long op, long a) {
     case SND_PLAY:
         if (a < 0 || a >= SOUND_COUNT) return -22;
         if (!ensure(MS(1800))) return -12;
-        { uint32_t n = make(sbuf, (int)a); play_bg(sbuf, n); }
+        { uint32_t n = make(sbuf, (int)a); play_bg(sbuf, n, 0); }
         return 0;
     case SND_SET_VOLUME:
         durum_oku(&d);
@@ -326,7 +328,7 @@ int sound_play_pcm(const void *data, uint32_t bytes, uint32_t rate, int channels
         sbuf[i * 2] = (int16_t)l;
         sbuf[i * 2 + 1] = (int16_t)r;
     }
-    return (int)play_bg(sbuf, out);
+    return (int)play_bg(sbuf, out, (int)S1(L_getpid, 0));     /* uygulama kapanir/coker ise ses de durur */
 }
 
 void sound_stop(void) { sound_call(SND_STOP, 0); }

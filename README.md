@@ -84,6 +84,8 @@ make lnx && make run-lnx   # hızlı geliştirme: ISO'suz, doğrudan çekirdek +
 - **Önyükleme:** Limine (BIOS + UEFI), ISO aynı zamanda USB'ye yazılabilir melez imaj.
 - **Canlı mod → kurulum:** ISO'dan açılınca *LumanovOS Kurulum* gelir; diski 1 GB sistem (FAT32/ESP) + kalıcı veri (ext2) olarak bölümler. Kurulu sistemde `/home` ve `/etc` değişiklikleri kalıcıdır.
 - **Ayarlar:** çözünürlük (monitörün EDID listesi, anında), ses (ALSA), ağ (DHCP, ping, NTP), donanım ağacı, diskler, VNC ekran paylaşımı Linux'ta çalışır.
+- **Kullanıcılar (standart Linux):** `/etc/passwd`, `/etc/group`, `/etc/shadow` (SHA-512 `$6$`). Yöneticiler `sudo` grubundadır ve Terminal'de `sudo komut` kullanabilir; standart kullanıcılar sistem ayarları için bir yöneticinin parolasıyla geçici izin alır. `root` ayrı bir hesaptır ve varsayılan olarak kapalıdır (Ayarlar > Kullanıcılar'dan açılabilir, giriş ekranında *Diğer Kullanıcı*). Ses ve ekran aygıtları `audio` / `video` gruplarına açıktır; profil resmi için `~/.face`.
+- **Masaüstü:** buzlu cam giriş ekranı, uygulama çekmecesi (Dock'taki ızgara simgesi ya da Alt+A), dosya yöneticisinde liste/simge görünümü, kopyala/kes/yapıştır, çoklu seçim, arama, Bilgi Al ve resim önizlemeleri.
 - Ayrıntılar: [lnx/hazirla.py](lnx/hazirla.py) (paketler, depmod, initramfs, ISO), [lnx/init](lnx/init) (sürücüler, ortam, kalıcılık), [lnx/iso.py](lnx/iso.py) (ISO 9660 + Rock Ridge + El Torito).
 
 ### VirtualBox'a kurmak

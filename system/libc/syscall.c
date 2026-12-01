@@ -123,6 +123,7 @@ int  sysctl(int op, long v)                 { return (int)sc(SYS_SYSCTL, op, v, 
 int  getuid(void)                           { return (int)sc(SYS_GETUID, 0, 0, 0); }
 int  geteuid(void)                          { return getuid(); }
 char **lx_environ(void)                     { return 0; }
+int  lx_setenv(const char *kv)               { (void)kv; return -E_NOSYS; }
 int  lx_execve(const char *p, char *const argv[], char *const envp[]) { (void)p; (void)argv; (void)envp; return -E_NOSYS; }
 int  lx_set_ids(int uid, int gid, int ngroups, const int *groups) { (void)gid; (void)ngroups; (void)groups; return setuid(uid); }
 int  lx_echo(int fd, int on) { (void)fd; (void)on; return -E_NOSYS; }

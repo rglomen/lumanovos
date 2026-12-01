@@ -385,7 +385,10 @@ int user_set_password(const char *name, const char *pw) {
     uint8_t r[12];
     getrandom(r, sizeof r);
     char setting[40] = "$6$", hash[160];
-    for (int i = 0; i < 16; i++) setting[3 + i] = B64[(r[i * 3 / 4] >> ((i % 4) * 2)) & 63];
+    for (int i = 0; i < 4; i++) {                       /* 12 rastgele bayt -> 16 karakterlik tuz */
+        uint32_t w = (uint32_t)r[i * 3] << 16 | (uint32_t)r[i * 3 + 1] << 8 | r[i * 3 + 2];
+        for (int j = 0; j < 4; j++) setting[3 + i * 4 + j] = B64[(w >> (18 - 6 * j)) & 63];
+    }
     setting[19] = '\0';
     if (!crypt6(pw, setting, hash, sizeof hash)) return -E_INVAL;
     return shadow_put(name, hash);

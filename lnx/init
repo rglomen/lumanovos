@@ -107,6 +107,9 @@ mkdir -p /root && chmod 700 /root
 while IFS=: read ad x uid gid tam ev kabuk; do
     [ "$uid" -ge 1000 ] 2>/dev/null && [ "$uid" -lt 60000 ] || continue
     [ -d "$ev" ] || continue
+    for d in Belgeler Resimler Videolar "Masaüstü" "İndirilenler" .cop; do
+        [ -d "$ev/$d" ] || { mkdir -p "$ev/$d"; chown "$uid:$gid" "$ev/$d"; }
+    done
     [ "$(stat -c %u "$ev" 2>/dev/null)" = "$uid" ] || chown -R "$uid:$gid" "$ev"
     chmod 700 "$ev"
 done < /etc/passwd

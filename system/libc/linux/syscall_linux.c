@@ -111,6 +111,24 @@ int  getpid(void)                               { return (int)S0(L_getpid); }
 int  getuid(void)                               { return (int)S0(L_getuid); }
 int  geteuid(void)                              { return (int)S0(107 /* geteuid */); }
 char **lx_environ(void)                         { return environ_; }
+/* ortam degiskeni ekle/degistir ("AD=deger"); sonraki spawn'lar devralir */
+int  lx_setenv(const char *kv) {
+    static char *env[96];
+    static char store[48][128];
+    static int nstore;
+    const char *eq = strchr(kv, '=');
+    if (!eq || nstore >= 48) return -22;
+    size_t kl = (size_t)(eq - kv) + 1;
+    int n = 0;
+    if (environ_ != env) { for (char **e = environ_; e && *e && n < 94; e++) env[n++] = *e; env[n] = 0; environ_ = env; }
+    else while (env[n]) n++;
+    snprintf(store[nstore], sizeof store[0], "%s", kv);
+    for (int i = 0; i < n; i++) if (!strncmp(env[i], kv, kl)) { env[i] = store[nstore++]; return 0; }
+    if (n >= 95) return -12;
+    env[n++] = store[nstore++];
+    env[n] = 0;
+    return 0;
+}
 int  lx_execve(const char *p, char *const argv[], char *const envp[]) { return (int)S3(L_execve, p, argv, envp); }
 int  lx_set_ids(int uid, int gid, int ngroups, const int *groups) {
     long r = S2(L_setgroups, ngroups, groups);
@@ -754,6 +772,12 @@ static void key_event(int code, int value) {
     case 102: e.key = KEY_HOME; break;
     case 107: e.key = KEY_END; break;
     case 98: e.key = KEY_CHAR; e.ch = '/'; break;       /* KPSLASH */
+    case 104: e.key = KEY_PGUP; break;
+    case 109: e.key = KEY_PGDN; break;
+    case 87: e.key = KEY_F11; break;
+    case 88: e.key = KEY_F12; break;
+    default:
+        if (code >= 59 && code <= 68) e.key = KEY_F1 + (uint32_t)(code - 59);   /* F1..F10 */
     }
     if (!e.key) {
         uint32_t ch = 0;
@@ -810,13 +834,13 @@ static void input_read(int idx) {
                 }
             } else if (e->type == 0 && e->code == 0) {                  /* SYN_REPORT */
                 if (m_moved) {
-                    struct lum_input m = {KMSG_INPUT, IN_MOUSE, 0, 0, 0, m_dx, m_dy, m_dz, (uint32_t)m_buttons};
+                    struct lum_input m = {KMSG_INPUT, IN_MOUSE, 0, 0, (uint32_t)((k_shift ? MOD_SHIFT : 0) | (k_ctrl ? MOD_CTRL : 0) | (k_alt ? MOD_ALT : 0)), m_dx, m_dy, m_dz, (uint32_t)m_buttons};
                     in_push(&m);
                     m_dx = m_dy = m_dz = 0;
                     m_moved = false;
                 }
                 if (a_moved) {
-                    struct lum_input m = {KMSG_INPUT, IN_MOUSE_ABS, 0, 0, 0, a_x, a_y, m_dz, (uint32_t)m_buttons};
+                    struct lum_input m = {KMSG_INPUT, IN_MOUSE_ABS, 0, 0, (uint32_t)((k_shift ? MOD_SHIFT : 0) | (k_ctrl ? MOD_CTRL : 0) | (k_alt ? MOD_ALT : 0)), a_x, a_y, m_dz, (uint32_t)m_buttons};
                     in_push(&m);
                     m_dz = 0;
                     a_moved = false;

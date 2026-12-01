@@ -98,6 +98,7 @@ static void gui_key(uint8_t code, bool extended) {
         case 0x53: k = KEY_DELETE; break; case 0x47: k = KEY_HOME; break;
         case 0x4F: k = KEY_END; break;   case 0x1C: k = KEY_ENTER; break;
         case 0x35: wm_key_event(KEY_CHAR, '/', mods); return;
+        case 0x49: k = KEY_PGUP; break;  case 0x51: k = KEY_PGDN; break;
         }
         if (k) wm_key_event(k, 0, mods);
         return;
@@ -107,7 +108,10 @@ static void gui_key(uint8_t code, bool extended) {
     case 0x0E: wm_key_event(KEY_BACKSPACE, 0, mods); return;
     case 0x0F: wm_key_event(KEY_TAB, 0, mods); return;
     case 0x1C: wm_key_event(KEY_ENTER, 0, mods); return;
+    case 0x57: wm_key_event(KEY_F11, 0, mods); return;
+    case 0x58: wm_key_event(KEY_F12, 0, mods); return;
     }
+    if (code >= 0x3B && code <= 0x44) { wm_key_event(KEY_F1 + (uint32_t)(code - 0x3B), 0, mods); return; }
     uint32_t ch = 0;
     if (layout_us) {
         if (code < sizeof keymap) {

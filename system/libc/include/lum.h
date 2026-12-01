@@ -71,6 +71,7 @@ uint64_t uptime_ms(void);
 int      getuid(void);
 int      geteuid(void);
 char   **lx_environ(void);                                                   /* Linux: ortam degiskenleri */
+int      lx_setenv(const char *kv);                                          /* "AD=deger" */
 int      lx_execve(const char *path, char *const argv[], char *const envp[]);   /* Linux: sureci degistir */
 int      lx_set_ids(int uid, int gid, int ngroups, const int *groups);          /* root: kimlik + gruplar */
 int      lx_echo(int fd, int on);                                               /* uc birim yankisi */

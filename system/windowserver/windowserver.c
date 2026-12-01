@@ -169,6 +169,7 @@ static bool has_dirty;
 static int drag = -1, drag_dx, drag_dy;
 static int rs_win = -1, rs_mode, rs_x0, rs_y0, rs_w0, rs_h0, rs_wx0, rs_wy0;
 static int mouse_target = -1;
+static uint32_t mouse_mods;             /* fare olayindaki Shift/Ctrl/Alt (Linux tabani) */
 static int dock_hover = -1;
 static uint32_t desk_sel;               /* secili masaustu simgeleri (bit maskesi) */
 static int desk_hover = -1;
@@ -2554,7 +2555,7 @@ static void left_down(void) {
         }
         if (cur_x >= w->x && cur_x < w->x + w->w && cur_y < w->y + w->h) {
             mouse_target = wi;
-            struct gui_event e = {.type = EV_MOUSE_DOWN, .x = cur_x - w->x, .y = cur_y - w->y, .buttons = 1};
+            struct gui_event e = {.type = EV_MOUSE_DOWN, .x = cur_x - w->x, .y = cur_y - w->y, .buttons = 1, .mods = mouse_mods};
             push_event(wi, &e);
         }
         return;
@@ -3181,6 +3182,13 @@ static void handle_ctl(struct lum_msg *m) {
             for (int i = 0; i < MAX_WIN; i++) if (wins[i].used) {       /* pencereler ekranda kalsin */
                 struct window *wn = &wins[i];
                 if (wn->zoomed) { wn->zoomed = false; wn->w = wn->sw; wn->h = wn->sh; wn->x = wn->sx; wn->y = wn->sy; }
+                if (wn->resizable && !wn->popup) {          /* ekrandan buyukse sigdir */
+                    int mw = W - 8, mh = H - MENU_H - TITLE_H - 12;
+                    bool ch = false;
+                    if (wn->w > mw) { wn->w = mw; ch = true; }
+                    if (wn->h > mh) { wn->h = mh; ch = true; }
+                    if (ch) send_resize(i);
+                }
                 if (wn->x + wn->w > W) wn->x = W - wn->w - 2 > 2 ? W - wn->w - 2 : 2;
                 if (wn->y + wn->h > H) wn->y = H - wn->h - 2 > MENU_H + TITLE_H ? H - wn->h - 2 : MENU_H + TITLE_H;
             }
@@ -3203,8 +3211,8 @@ static void handle_msg(struct lum_msg *m) {
         if (op == KMSG_INPUT) {
             struct lum_input *e = (struct lum_input *)m->data;
             if (e->type == IN_KEY) wm_key_event(e->key, e->ch, e->mods);
-            else if (e->type == IN_MOUSE) wm_mouse_event(e->dx, e->dy, (int)e->buttons, e->dz);
-            else wm_mouse_abs(e->dx, e->dy, (int)e->buttons, e->dz);
+            else if (e->type == IN_MOUSE) { mouse_mods = e->mods; wm_mouse_event(e->dx, e->dy, (int)e->buttons, e->dz); }
+            else { mouse_mods = e->mods; wm_mouse_abs(e->dx, e->dy, (int)e->buttons, e->dz); }
         } else if (op == KMSG_PROC_EXIT) {
             struct lum_procexit *e = (struct lum_procexit *)m->data;
             for (int i = 0; i < MAX_WIN; i++) if (wins[i].used && wins[i].pid == e->pid) destroy(i);

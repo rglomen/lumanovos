@@ -224,14 +224,22 @@ static void handle_key(struct gui_event *e) {
     }
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (argc > 1 && argv[1][0] == '/') chdir(argv[1]);     /* "Terminalde Ac": bu klasorde basla */
     win = ui_open_ex("Terminal", 84 * FONT_W + 2 * PAD, 26 * FONT_H + 2 * PAD, WIN_RESIZABLE);
     if (!win) return 1;
     int in[2], out[2];
     if (pipe(in, 0) < 0 || pipe(out, O_NONBLOCK) < 0) return 1;
     int fds[3] = {in[0], out[1], out[1]};
-    char *argv[] = {"sh", 0};
-    sh_pid = spawn_io("/bin/sh", argv, SPAWN_DETACH, fds);
+    {   /* pencere boyutu: top, less, vi gibi programlar COLUMNS/LINES'a bakar */
+        char kv[32];
+        snprintf(kv, sizeof kv, "COLUMNS=%d", cols());
+        lx_setenv(kv);
+        snprintf(kv, sizeof kv, "LINES=%d", rows());
+        lx_setenv(kv);
+    }
+    char *sh_argv[] = {"sh", 0};
+    sh_pid = spawn_io("/bin/sh", sh_argv, SPAWN_DETACH, fds);
     close(in[0]);
     close(out[1]);
     in_w = in[1];

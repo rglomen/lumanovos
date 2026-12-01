@@ -440,7 +440,10 @@ int main(int argc, char **argv) {
     }
     if (ai < argc) return run_script(argv[ai]) < 0 ? 1 : 0;
 
-    chdir(sh_home);
+    {   /* baslangic klasoru: devralinan (or. "Terminalde Ac"); kok dizindeyse ev dizini */
+        char wd[LUM_PATH_MAX];
+        if (getcwd(wd, sizeof wd) < 0 || !strcmp(wd, "/")) chdir(sh_home);
+    }
     printf("\n\033[36mLumanovOS\033[0m kabuguna hos geldin! Komutlar icin 'help' yaz.\n\n");
 
     char line[LINE], cwd[LUM_PATH_MAX];
