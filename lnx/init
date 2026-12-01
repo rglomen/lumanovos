@@ -63,7 +63,9 @@ yukle() {
 }
 yukle; yukle
 mdev -s
-izin() { chmod 666 /dev/snd/* /dev/dri/card* /dev/dri/renderD* 2>/dev/null; }   # ses + ekran: kullanicilara acik
+# ses + ekran: audio / video gruplarina acik (standart Linux)
+izin() { chown 0:29 /dev/snd/* 2>/dev/null; chmod 660 /dev/snd/* 2>/dev/null
+         chown 0:44 /dev/dri/* 2>/dev/null; chmod 660 /dev/dri/* 2>/dev/null; }
 izin
 mdev -d 2>/dev/null
 # USB gibi gec beliren aygitlar (denetleyici surucusu yuklendikten sonra numaralanir)
@@ -77,17 +79,38 @@ for n in /sys/class/net/*; do
     ip link set "$n" up && udhcpc -q -b -i "$n" -s /etc/udhcpc.sh >/dev/null 2>&1 &
 done
 
-# Linux araclari (GLib, Firefox, su) icin /etc/passwd ve /etc/group: /etc/kullanicilar'dan
-# (bicim: ad:uid:ev:tam ad:yonetici)
-{ echo "root:x:0:0:root:/root:/usr/bin/sh"
-  while IFS=: read ad uid ev tam yon; do
-      [ -n "$ad" ] && [ "$uid" != 0 ] && echo "$ad:x:$uid:$uid:$tam:$ev:/bin/sh"
-  done < /etc/kullanicilar; } > /etc/passwd
-{ echo "root:x:0:"; echo "audio:x:29:"; echo "video:x:44:"
-  while IFS=: read ad uid ev tam yon; do [ -n "$ad" ] && [ "$uid" != 0 ] && echo "$ad:x:$uid:"; done < /etc/kullanicilar; } > /etc/group
+# kullanicilar: standart Linux dosyalari (/etc/passwd, /etc/group, /etc/shadow)
+# Eski LumanovOS kurulumu (/etc/kullanicilar + /etc/parolalar, kalici /etc) bir kez tasinir;
+# eski parola ozetleri "$lum$tuz$ozet" olarak korunur (ilk degisiklikte $6$ olur).
+if [ -f /etc/kullanicilar ]; then
+    echo "  kullanicilar Linux bicimine tasiniyor"
+    awk -F: 'BEGIN { print "root:x:0:0:root:/root:/bin/sh"; print "nobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin" }
+             $1 != "" && $1 !~ /^#/ && $2 >= 1000 { printf "%s:x:%d:%d:%s,,,:%s:/bin/sh\n", $1, $2, $2, $4, $3 }' \
+        /etc/kullanicilar > /etc/passwd
+    awk -F: 'NR == FNR { if (NF == 3) h[$1] = ($3 == "" ? "" : "$lum$" $2 "$" $3); next }
+             FNR == 1 { print "root:*:20000:0:99999:7:::"; print "nobody:*:20000:0:99999:7:::" }
+             $1 != "" && $1 !~ /^#/ && $2 >= 1000 { printf "%s:%s:20000:0:99999:7:::\n", $1, h[$1] }' \
+        /etc/parolalar /etc/kullanicilar > /etc/shadow 2>/dev/null
+    hepsi=$(awk -F: '$1 != "" && $1 !~ /^#/ && $2 >= 1000 { printf "%s%s", s, $1; s = "," }' /etc/kullanicilar)
+    yon=$(awk -F: '$1 != "" && $1 !~ /^#/ && $2 >= 1000 && $5 == 1 { printf "%s%s", s, $1; s = "," }' /etc/kullanicilar)
+    { echo "root:x:0:"; echo "sudo:x:27:$yon"; echo "audio:x:29:$hepsi"; echo "video:x:44:$hepsi"
+      echo "plugdev:x:46:$hepsi"; echo "shadow:x:42:"; echo "users:x:100:$hepsi"; echo "netdev:x:108:$hepsi"
+      echo "nogroup:x:65534:"
+      awk -F: '$1 != "" && $1 !~ /^#/ && $2 >= 1000 { printf "%s:x:%d:\n", $1, $2 }' /etc/kullanicilar; } > /etc/group
+    mv /etc/kullanicilar /etc/kullanicilar.eski
+    mv /etc/parolalar /etc/parolalar.eski 2>/dev/null
+fi
+chown 0:42 /etc/shadow; chmod 640 /etc/shadow
+chmod 644 /etc/passwd /etc/group
+mkdir -p /root && chmod 700 /root
+# ev dizinleri: sahibi kullanici olsun (ilk acilis ya da tasinma)
+while IFS=: read ad x uid gid tam ev kabuk; do
+    [ "$uid" -ge 1000 ] 2>/dev/null && [ "$uid" -lt 60000 ] || continue
+    [ -d "$ev" ] || continue
+    [ "$(stat -c %u "$ev" 2>/dev/null)" = "$uid" ] || chown -R "$uid:$gid" "$ev"
+    chmod 700 "$ev"
+done < /etc/passwd
 mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
-chown -R 1000:1000 /home/lumanov 2>/dev/null
-chmod 700 /home/lumanov
 
 # surec yoneticisi (PID 1): sahipsiz surecleri toplar, gorevleri yeniden baslatir
 : > /etc/inittab

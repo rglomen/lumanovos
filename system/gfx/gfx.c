@@ -697,6 +697,16 @@ void gfx_icon_file(canvas_t *c, int x, int y, int s) {
 
 void gfx_icon(canvas_t *c, int x, int y, int s, int kind) {
     if (kind >= 0 && (kind < 12 || kind == ICON_FIREFOX) && blit_rgba_icon(c, x, y, s, kind)) return;
+    if (kind == ICON_APPS) {                        /* uygulama cekmecesi: 3x3 renkli kareler */
+        gfx_round_gradient(c, x, y, s, s, s / 5, RGB(72, 72, 84), RGB(36, 36, 44));
+        static const uint32_t col[9] = {RGB(255, 95, 87), RGB(255, 189, 46), RGB(40, 200, 64), RGB(10, 132, 255),
+                                        RGB(175, 82, 222), RGB(255, 55, 95), RGB(100, 210, 255), RGB(255, 159, 10),
+                                        RGB(48, 209, 88)};
+        int pad = s * 2 / 9, cell = (s - 2 * pad) / 3, gap = cell / 5, q = cell - gap;
+        for (int i = 0; i < 9; i++)
+            gfx_round(c, x + pad + (i % 3) * cell + gap / 2, y + pad + (i / 3) * cell + gap / 2, q, q, q / 4 + 1, col[i]);
+        return;
+    }
     int r = s / 5;
     gfx_round_gradient(c, x, y, s, s, r, RGB(90, 160, 240), RGB(30, 95, 210));
 }

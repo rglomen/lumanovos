@@ -51,6 +51,7 @@ void sha256(const void *data, size_t len, uint8_t out[32]) {
     for (int i = 0; i < 8; i++) { out[i * 4] = (uint8_t)(h[i] >> 24); out[i * 4 + 1] = (uint8_t)(h[i] >> 16); out[i * 4 + 2] = (uint8_t)(h[i] >> 8); out[i * 4 + 3] = (uint8_t)h[i]; }
 }
 
+#ifndef LUM_LINUX     /* Linux tabani: linux/users_linux.c (passwd/group/shadow) */
 /* ------------------------------------------------------------ kullanicilar */
 static int read_file(const char *path, char *buf, int max) {
     int fd = open(path, O_RDONLY);
@@ -86,6 +87,8 @@ int user_list(struct user *out, int max) {
             snprintf(u->home, sizeof u->home, "%s", f[2]);
             snprintf(u->full, sizeof u->full, "%s", f[3]);
             u->admin = atoi(f[4]);
+            u->gid = u->uid;
+            strcpy(u->shell, "/bin/sh");
         }
         if (!e) break;
         l = e + 1;
@@ -187,3 +190,69 @@ int user_set_password(const char *name, const char *pw) {
     chmod("/etc/parolalar", 0600);
     return 0;
 }
+
+/* ------------------------------------------------------------ hesap yonetimi (yerli: /etc/kullanicilar) */
+static int rewrite_users(const char *name, const char *replace) {
+    char buf[2048], out[2048];
+    if (read_file("/etc/kullanicilar", buf, sizeof buf) < 0) return -E_NOENT;
+    int o = 0;
+    char key[40];
+    snprintf(key, sizeof key, "%s:", name);
+    for (char *l = buf; *l;) {
+        char *e = strchr(l, '\n');
+        if (e) *e = '\0';
+        if (*l && !strncmp(l, key, strlen(key))) { if (replace) o += snprintf(out + o, sizeof out - (size_t)o, "%s\n", replace); }
+        else if (*l) o += snprintf(out + o, sizeof out - (size_t)o, "%s\n", l);
+        if (!e) break;
+        l = e + 1;
+    }
+    int fd = open("/etc/kullanicilar", O_WRONLY | O_TRUNC);
+    if (fd < 0) return fd;
+    write(fd, out, (size_t)o);
+    close(fd);
+    return 0;
+}
+
+int user_create(const char *name, const char *full, const char *pw, int admin) {
+    if (!name[0]) return -E_INVAL;
+    for (const char *p = name; *p; p++) if (!((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9'))) return -E_INVAL;
+    struct user u;
+    if (user_by_name(name, &u) == 0) return -E_EXIST;
+    struct user all[16];
+    int cnt = user_list(all, 16), uid = 1000;
+    for (int i = 0; i < cnt; i++) if (all[i].uid >= uid) uid = all[i].uid + 1;
+    char line[160];
+    snprintf(line, sizeof line, "%s:%d:/home/%s:%s:%d\n", name, uid, name, full[0] ? full : name, admin ? 1 : 0);
+    int fd = open("/etc/kullanicilar", O_WRONLY | O_APPEND);
+    if (fd < 0) return fd;
+    write(fd, line, strlen(line));
+    close(fd);
+    user_set_password(name, pw ? pw : "");
+    return uid;
+}
+
+int user_remove(const char *name) {
+    struct user u;
+    if (user_by_name(name, &u) < 0) return -E_NOENT;
+    rewrite_users(name, 0);
+    user_set_password(name, "");
+    return 0;
+}
+
+int user_set_admin(const char *name, int admin) {
+    struct user u;
+    if (user_by_name(name, &u) < 0) return -E_NOENT;
+    char line[160];
+    snprintf(line, sizeof line, "%s:%d:%s:%s:%d", u.name, u.uid, u.home, u.full, admin ? 1 : 0);
+    return rewrite_users(name, line);
+}
+
+int user_locked(const char *name) { (void)name; return 0; }
+int user_lock(const char *name) { (void)name; return -E_NOSYS; }
+bool user_in_group(const char *name, const char *group) {
+    struct user u;
+    return !strcmp(group, "sudo") && user_by_name(name, &u) == 0 && u.admin;
+}
+int user_groups(const char *name, int primary, int *gids, int max) { (void)name; if (max > 0) gids[0] = primary; return max > 0; }
+int lx_chown_gid(const char *path, int uid, int gid) { (void)gid; return chown(path, uid); }
+#endif

@@ -69,16 +69,30 @@ int      sysctl(int op, long v);
 uint64_t uptime_ms(void);
 /* ---- kullanicilar */
 int      getuid(void);
+int      geteuid(void);
+char   **lx_environ(void);                                                   /* Linux: ortam degiskenleri */
+int      lx_execve(const char *path, char *const argv[], char *const envp[]);   /* Linux: sureci degistir */
+int      lx_set_ids(int uid, int gid, int ngroups, const int *groups);          /* root: kimlik + gruplar */
+int      lx_echo(int fd, int on);                                               /* uc birim yankisi */
 int      setuid(int uid);
 int      chmod(const char *path, int mode);
 int      chown(const char *path, int uid);
-struct user { char name[32]; int uid; char home[64]; char full[48]; int admin; };
-int      user_list(struct user *out, int max);     /* /etc/kullanicilar */
+struct user { char name[32]; int uid; char home[64]; char full[48]; int admin; int gid; char shell[32]; };
+/* Linux tabani: /etc/passwd + /etc/group + /etc/shadow (yonetici = sudo grubu); yerli: /etc/kullanicilar */
+int      user_list(struct user *out, int max);     /* giris yapabilen kullanicilar (uid >= 1000) */
 int      user_by_uid(int uid, struct user *u);
 int      user_by_name(const char *name, struct user *u);
 const char *home_dir(void);                        /* oturumdaki kullanicinin ev dizini */
 int      user_check_password(const char *name, const char *pw);   /* root: 1 dogru */
 int      user_set_password(const char *name, const char *pw);     /* root */
+int      user_locked(const char *name);                           /* 1: hesap kilitli (parolayla girilemez) */
+int      user_lock(const char *name);                             /* root: hesabi kilitle */
+int      user_create(const char *name, const char *full, const char *pw, int admin);  /* root -> uid */
+int      user_remove(const char *name);                           /* root (ev dizinine dokunmaz) */
+int      user_set_admin(const char *name, int admin);             /* root: sudo grubu */
+bool     user_in_group(const char *name, const char *group);
+int      user_groups(const char *name, int primary, int *gids, int max);
+int      lx_chown_gid(const char *path, int uid, int gid);        /* uid/gid birlikte (-1: degistirme) */
 void     sha256(const void *data, size_t len, uint8_t out[32]);
 int      devlist(struct lum_devinfo *d, int max);
 int      blk_list(struct lum_blkinfo *b, int max);     /* ham diskler (kurulum) */

@@ -65,8 +65,13 @@ static void parse_cfg_buf(char *buf) {
     }
 }
 
+static bool admin_now;                  /* yonetici mi (ya da yonetici parolasiyla kilit acildi mi) */
+static int root_locked = 1;
+
 static void reload_account_list(void) {
     nall_users = user_list(all_users, 16);
+    admin_now = wm_ctl_str(WMCTL_IS_ADMIN, 0, "", 0, 0) == 1;
+    root_locked = (int)wm_ctl_str(WMCTL_USER_LOCKED, 0, "root", 0, 0);
     if (wm_ctl_str(WMCTL_SESSION, 0, 0, sess_user, sizeof sess_user) < 0 || !sess_user[0]) {
         if (user_by_uid(getuid(), &cur_u) == 0) snprintf(sess_user, sizeof sess_user, "%s", cur_u.name);
         else strcpy(sess_user, "lumanov");
@@ -142,7 +147,7 @@ static int g(const char *k) {
 }
 
 /* ------------------------------------------------------------ kontroller */
-enum { K_TOGGLE, K_SLIDER, K_PICK, K_BUTTON, K_FIELD, K_SIDE, K_RES, K_DELUSER, K_DBLTEST, K_ONLINE };
+enum { K_TOGGLE, K_SLIDER, K_PICK, K_BUTTON, K_FIELD, K_SIDE, K_RES, K_DELUSER, K_DBLTEST, K_ONLINE, K_ADMINUSER };
 struct ctl { rect_t r; int kind; const char *key; int a, b; };
 static struct ctl ctls[140];
 static int nctl;
@@ -168,7 +173,10 @@ static uint32_t msg_col;
 #define F_NEW_PW 6
 #define F_OLD    7
 #define F_VNC    8
-static ui_field_t fields[9];
+#define F_AUTH_NM 9
+#define F_AUTH_PW 10
+#define F_ROOT_PW 11
+static ui_field_t fields[12];
 
 static void reg(rect_t r, int kind, const char *key, int a, int b) {
     if (nctl < 140) ctls[nctl++] = (struct ctl){r, kind, key, a, b};
@@ -436,6 +444,7 @@ enum {
     B_NOTIFY_TEST = 1, B_DHCP, B_NETTEST, B_NTP, B_SAVE_HOST, B_SAVE_PW, B_CLEAR_PW,
     B_LOCK, B_LOGOUT, B_ADD_USER, B_TOGGLE_ADMIN, B_EMPTY_TRASH, B_SYNC_FS,
     B_REBOOT, B_SHUTDOWN, B_PLAY_STARTUP, B_ONLINE_LOAD, B_WP_PATTERN, B_SHARE_TOGGLE, B_SHARE_PW,
+    B_AUTH, B_ROOT_SET, B_ROOT_LOCK,
 };
 
 struct fs_scan { long bytes; uint64_t shared_blks; };
@@ -563,7 +572,11 @@ static void action(int id) {
         long r = wm_ctl_str(WMCTL_USER_PASSWD, 0, spec, 0, 0);
         if (r < 0) { say("Parola değiştirilemedi: mevcut parola yanlış.", UI_RED); break; }
         fields[F_OLD].text[0] = '\0'; fields[F_OLD].len = 0;
+#ifdef LUM_LINUX
+        say(fields[F_PASS].text[0] ? "Parola kaydedildi (/etc/shadow, SHA-512)." : "Parola kaldırıldı.", UI_GREEN);
+#else
         say(fields[F_PASS].text[0] ? "Parola SHA-256 ile şifrelenerek kaydedildi." : "Parola kaldırıldı.", UI_GREEN);
+#endif
         fields[F_PASS].text[0] = '\0'; fields[F_PASS].len = 0;
         focus = -1;
         break;
@@ -577,6 +590,37 @@ static void action(int id) {
         break;
     }
     case B_TOGGLE_ADMIN: new_admin = !new_admin; break;
+    case B_AUTH: {
+        char spec[128];
+        snprintf(spec, sizeof spec, "%s:%s", fields[F_AUTH_NM].text, fields[F_AUTH_PW].text);
+        long r = wm_ctl_str(WMCTL_AUTH, 0, spec, 0, 0);
+        memset(spec, 0, sizeof spec);
+        fields[F_AUTH_PW].text[0] = '\0'; fields[F_AUTH_PW].len = 0;
+        if (r == -E_AGAIN) { say("Çok hızlı deneme: birkaç saniye bekle.", UI_RED); break; }
+        if (r < 0) { say("Yönetici adı ya da parolası yanlış (yönetici: sudo grubundaki bir hesap).", UI_RED); break; }
+        reload_account_list();
+        say("Kilit açıldı: 5 dakika boyunca yönetici ayarlarını değiştirebilirsin.", UI_GREEN);
+        focus = -1;
+        break;
+    }
+    case B_ROOT_SET: {
+        if (strlen(fields[F_ROOT_PW].text) < 4) { say("root parolası en az 4 karakter olmalı.", UI_RED); break; }
+        char spec[96];
+        snprintf(spec, sizeof spec, "root::%s", fields[F_ROOT_PW].text);
+        long r = wm_ctl_str(WMCTL_USER_PASSWD, 0, spec, 0, 0);
+        memset(spec, 0, sizeof spec);
+        fields[F_ROOT_PW].text[0] = '\0'; fields[F_ROOT_PW].len = 0;
+        if (r < 0) { say("root parolası ayarlanamadı (yönetici izni gerekir).", UI_RED); break; }
+        reload_account_list();
+        say("root hesabı etkin: giriş ekranında 'Diğer Kullanıcı' ile ya da 'su' ile kullanılabilir.", UI_GREEN);
+        focus = -1;
+        break;
+    }
+    case B_ROOT_LOCK:
+        if (wm_ctl_str(WMCTL_USER_LOCK, 0, "root", 0, 0) < 0) { say("root kilitlenemedi (yönetici izni gerekir).", UI_RED); break; }
+        reload_account_list();
+        say("root hesabı devre dışı. Yönetici işleri için sudo kullan.", UI_GREEN);
+        break;
     case B_ADD_USER: {
         if (!fields[F_NEW_ID].text[0]) { say("Kullanıcı adı boş olamaz (küçük harf/rakam).", UI_RED); break; }
         char spec[160];
@@ -589,7 +633,7 @@ static void action(int id) {
         if (uid < 0) {
             say(uid == -E_EXIST ? "Bu kullanıcı adı zaten var." :
                 uid == -E_PERM ? "Kullanıcı eklemek için yönetici yetkisi gerekir." :
-                "Geçersiz kullanıcı adı (sadece a-z ve 0-9 kullanın).", UI_RED);
+                "Geçersiz kullanıcı adı (küçük harfle başlamalı; a-z, 0-9, - ve _).", UI_RED);
             break;
         }
         char b[96];
@@ -1005,25 +1049,47 @@ static int page_datetime(int y) {
     return y + 3 * ROW + 16;
 }
 
+static uint32_t acct_color(const char *name) {
+    static const uint32_t pal[8] = {RGB(10, 132, 255), RGB(191, 90, 242), RGB(255, 55, 95), RGB(255, 159, 10),
+                                    RGB(48, 209, 88), RGB(100, 210, 255), RGB(94, 92, 230), RGB(255, 105, 180)};
+    uint32_t h = 5381;
+    for (const char *p = name; *p; p++) h = h * 33 + (uint8_t)*p;
+    return pal[h % 8];
+}
+
 static int page_user(int y) {
     section(&y, "Aktif Oturum");
     ui_card(c, rect_make(CX, y, CW, 72));
     const char *disp = cur_u.full[0] ? cur_u.full : cur_u.name;
-    gfx_circle(c, CX + 38, y + 36, 24, UI_ACCENT);
+    gfx_circle(c, CX + 38, y + 36, 24, acct_color(cur_u.name));
     char ini[2] = {disp[0] >= 'a' && disp[0] <= 'z' ? (char)(disp[0] - 32) : disp[0], 0};
     if ((uint8_t)ini[0] >= 0x80 || !ini[0]) ini[0] = 'L';
-    gfx_text_scaled(c, CX + 30, y + 20, ini, UI_ONACCENT, 2);
+    gfx_text_scaled(c, CX + 38 - gfx_text_width_scaled(ini, 2) / 2, y + 20, ini, RGB(255, 255, 255), 2);
     gfx_text_bold(c, CX + 76, y + 15, disp, UI_TEXT);
     char sub[96];
-    snprintf(sub, sizeof sub, "@%s  •  UID %d  •  %s", cur_u.name, cur_u.uid, cur_u.admin ? "Yönetici" : "Standart Kullanıcı");
-    gfx_text(c, CX + 76, y + 37, sub, UI_DIM);
+    snprintf(sub, sizeof sub, "@%s  •  UID %d  •  %s", cur_u.name, cur_u.uid,
+             cur_u.uid == 0 ? "root (sistem yöneticisi)" : cur_u.admin ? "Yönetici (sudo)" : "Standart Kullanıcı");
+    ui_text_clip(c, CX + 76, y + 37, CW - 370, sub, UI_DIM);
     button(CX + CW - 278, y + 21, 126, "Kilitle", B_LOCK, false);
     button(CX + CW - 144, y + 21, 130, "Oturumu Kapat", B_LOGOUT, false);
     y += 90;
 
+    if (!admin_now) {                           /* standart kullanici: yonetici onayiyla kilidi ac */
+        section(&y, "Yönetici İzni");
+        ui_card(c, rect_make(CX, y, CW, 96));
+        gfx_round(c, CX + 16, y + 18, 26, 20, 4, UI_DIM);              /* asma kilit */
+        gfx_round(c, CX + 21, y + 8, 16, 18, 8, UI_DIM);
+        gfx_round(c, CX + 25, y + 12, 8, 14, 4, UI_WHITE);
+        gfx_text_bold(c, CX + 56, y + 12, "Hesapları ve sistem ayarlarını değiştirmek için yönetici izni gerekli", UI_TEXT);
+        field(CX + 56, y + 46, 150, F_AUTH_NM, false, "yönetici adı");
+        field(CX + 214, y + 46, 170, F_AUTH_PW, true, "parolası");
+        button(CX + 392, y + 46, 112, "Kilidi Aç", B_AUTH, true);
+        y += 112;
+    }
+
     section(&y, "Parola ve Kilit Süresi");
     bool has = wm_ctl_str(WMCTL_HAS_PASSWORD, 0, sess_user, 0, 0) == 1;
-    if (has && !cur_u.admin) {                  /* yonetici degilse mevcut parola gerekir */
+    if (has && !admin_now) {                    /* yonetici degilse mevcut parola gerekir */
         gfx_text(c, CX + 4, y + 7, "Mevcut parola", UI_TEXT);
         field(CX + 136, y, 210, F_OLD, true, "Şu anki parola…");
         y += 42;
@@ -1039,32 +1105,51 @@ static int page_user(int y) {
     row_seg(y, "Boşta kalınca kilitle", "kilit_dk", ln, lv, 5, 290);
     y += ROW + 20;
 
-    section(&y, "Sistemdeki Hesaplar");
+    section(&y, "Kullanıcılar ve Gruplar");
     int urows = nall_users > 0 ? nall_users : 1;
     card(y, urows);
     for (int i = 0; i < nall_users; i++) {
         int yy = y + i * ROW;
         struct user *u = &all_users[i];
-        gfx_circle(c, CX + 28, yy + ROW / 2, 13, u->admin ? UI_ACCENT : RGB(120, 120, 130));
+        gfx_circle(c, CX + 28, yy + ROW / 2, 14, acct_color(u->name));
         char ci[2] = {u->name[0] >= 'a' && u->name[0] <= 'z' ? (char)(u->name[0] - 32) : u->name[0], 0};
-        gfx_text_bold(c, CX + 24, yy + (ROW - FONT_H) / 2, ci, RGB(255, 255, 255));
-        char info[96];
-        snprintf(info, sizeof info, "%s (@%s, UID %d) — %s", u->full[0] ? u->full : u->name, u->name, u->uid,
-                 u->admin ? "Yönetici" : "Standart");
-        ui_text_clip(c, CX + 50, yy + (ROW - FONT_H) / 2, CW - 140, info, UI_TEXT);
-        if (strcmp(u->name, sess_user) != 0 && cur_u.admin) {
+        gfx_text_bold(c, CX + 28 - gfx_text_width_bold(ci) / 2, yy + (ROW - FONT_H) / 2, ci, RGB(255, 255, 255));
+        char info[112];
+        snprintf(info, sizeof info, "%s  @%s  •  UID %d", u->full[0] ? u->full : u->name, u->name, u->uid);
+        ui_text_clip(c, CX + 52, yy + 6, CW - 280, info, UI_TEXT);
+        gfx_text(c, CX + 52, yy + 24, u->admin ? "Yönetici — sudo grubunda" : "Standart kullanıcı", u->admin ? UI_ACCENT : UI_DIM);
+        if (admin_now && strcmp(u->name, sess_user) != 0) {
+            rect_t ab = rect_make(CX + CW - 222, yy + 8, 136, 28);
+            ui_button(c, ab, u->admin ? "Standart Yap" : "Yönetici Yap", false);
+            reg(ab, K_ADMINUSER, 0, i, 0);
             rect_t db = rect_make(CX + CW - 78, yy + 8, 64, 28);
             ui_button(c, db, "Sil", false);
             reg(db, K_DELUSER, 0, i, 0);
         }
     }
-    y += urows * ROW + 20;
+    y += urows * ROW + 8;
+    gfx_text(c, CX + 4, y, "Yöneticiler Terminal'de 'sudo komut' ile root yetkisiyle komut çalıştırabilir.", UI_DIM);
+    y += 28;
 
-    if (cur_u.admin) {
+#ifdef LUM_LINUX
+    section(&y, "root Hesabı");
+    ui_card(c, rect_make(CX, y, CW, admin_now ? 104 : 60));
+    gfx_text_bold(c, CX + 16, y + 12, root_locked ? "Devre dışı (önerilen)" : "Etkin", root_locked ? UI_TEXT : UI_ORANGE);
+    gfx_text(c, CX + 16, y + 32, root_locked ? "root ile doğrudan giriş kapalı; yönetici işleri sudo ile yapılır."
+                                             : "root, giriş ekranında 'Diğer Kullanıcı' ile ve 'su' ile kullanılabilir.", UI_DIM);
+    if (admin_now) {
+        field(CX + 16, y + 62, 210, F_ROOT_PW, true, "yeni root parolası");
+        button(CX + 234, y + 62, 170, root_locked ? "Etkinleştir" : "Parolayı Değiştir", B_ROOT_SET, root_locked == 0 ? false : true);
+        if (!root_locked) button(CX + 412, y + 62, 150, "Devre Dışı Bırak", B_ROOT_LOCK, false);
+        y += 120;
+    } else y += 76;
+#endif
+
+    if (admin_now) {
         section(&y, "Yeni Kullanıcı Hesabı Oluştur");
         ui_card(c, rect_make(CX, y, CW, 128));
         gfx_text(c, CX + 16, y + 15, "Kullanıcı adı", UI_TEXT);
-        field(CX + 136, y + 8, 160, F_NEW_ID, false, "orn: ali");
+        field(CX + 136, y + 8, 160, F_NEW_ID, false, "örn: ali");
         gfx_text(c, CX + 312, y + 15, "Tam ad", UI_TEXT);
         field(CX + 374, y + 8, CW - 390, F_NEW_NM, false, "Ali Yılmaz");
 
@@ -1076,7 +1161,7 @@ static int page_user(int y) {
         reg(sw, K_BUTTON, 0, B_TOGGLE_ADMIN, 0);
 
         button(CX + 16, y + 88, 168, "Hesap Oluştur", B_ADD_USER, true);
-        gfx_text(c, CX + 198, y + 95, "/home/<ad> ve standart klasörleri otomatik açılır.", UI_DIM);
+        gfx_text(c, CX + 198, y + 95, "/home/<ad>, standart klasörler ve gruplar (audio, video…) hazırlanır.", UI_DIM);
         y += 144;
     }
 
@@ -1385,14 +1470,26 @@ static void click(int x, int y) {
             if (k->a >= 0 && k->a < nall_users) {
                 char del_name[32];
                 snprintf(del_name, sizeof del_name, "%s", all_users[k->a].name);
-                if (wm_ctl_str(WMCTL_USER_DEL, 0, del_name, 0, 0) == 0) {
+                long r = wm_ctl_str(WMCTL_USER_DEL, 0, del_name, 0, 0);
+                if (r == 0) {
                     char b[64];
-                    snprintf(b, sizeof b, "'%s' hesabı kaldırıldı.", del_name);
+                    snprintf(b, sizeof b, "'%s' hesabı ve ev dizini kaldırıldı.", del_name);
                     say(b, UI_GREEN);
                     reload_account_list();
-                } else {
-                    say("Kullanıcı silinemedi.", UI_RED);
-                }
+                } else say(r == -E_BUSY ? "Silinemedi: oturumu açık ya da son yönetici hesabı." :
+                           r == -E_PERM ? "Silmek için yönetici izni gerekir." : "Kullanıcı silinemedi.", UI_RED);
+            }
+            return;
+        case K_ADMINUSER:
+            if (k->a >= 0 && k->a < nall_users) {
+                struct user *u = &all_users[k->a];
+                long r = wm_ctl_str(WMCTL_USER_ADMIN, u->admin ? 0 : 1, u->name, 0, 0);
+                if (r == 0) {
+                    char b[96];
+                    snprintf(b, sizeof b, "'%s' artık %s.", u->name, u->admin ? "standart kullanıcı" : "yönetici (sudo grubu)");
+                    say(b, UI_GREEN);
+                    reload_account_list();
+                } else say(r == -E_BUSY ? "En az bir yönetici kalmalı." : "Değiştirilemedi (yönetici izni gerekir).", UI_RED);
             }
             return;
         case K_DBLTEST:
@@ -1454,6 +1551,8 @@ int main(void) {
                     else if (focus == F_PASS) action(B_SAVE_PW);
                     else if (focus == F_VNC) action(B_SHARE_PW);
                     else if (focus >= F_NEW_ID && focus <= F_NEW_PW) action(B_ADD_USER);
+                    else if (focus == F_AUTH_NM || focus == F_AUTH_PW) action(B_AUTH);
+                    else if (focus == F_ROOT_PW) action(B_ROOT_SET);
                     else focus = -1;
                 } else if (e.key == KEY_ESC) {
                     if (focus == F_SEARCH) { fields[F_SEARCH].text[0] = '\0'; fields[F_SEARCH].len = 0; }

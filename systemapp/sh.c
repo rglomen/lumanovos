@@ -322,6 +322,8 @@ cleanup:
     return pid;
 }
 
+static int last_status;                 /* son komutun cikis kodu ($?, &&, ||, sh -c) */
+
 static bool exec_line(const char *raw_line) {
     char expanded[LINE];
     expand_vars(raw_line, expanded, sizeof expanded);
@@ -370,7 +372,35 @@ static bool exec_line(const char *raw_line) {
     if (bg && npid > 0) {
         printf("[%d] arka planda calisiyor\n", pids[npid - 1]);
     } else {
-        for (int i = 0; i < npid; i++) wait(pids[i]);
+        for (int i = 0; i < npid; i++) last_status = wait(pids[i]);
+    }
+    if (!npid && !bg) last_status = 127;
+    return true;
+}
+
+/* "a; b", "a && b", "a || b": tirnak disindaki ayiricilara gore sirayla calistir */
+static bool exec_list(const char *line) {
+    char buf[LINE];
+    snprintf(buf, sizeof buf, "%s", line);
+    char *p = buf;
+    int op = 0;                                 /* onceki ayirici: 0 ';', 1 '&&', 2 '||' */
+    bool in_q = false;
+    for (char *q = buf;; q++) {
+        if (*q == '"') { in_q = !in_q; continue; }
+        int next = -1, skip = 0;
+        if (!*q) next = 0;
+        else if (!in_q && *q == ';') { next = 0; skip = 1; }
+        else if (!in_q && q[0] == '&' && q[1] == '&') { next = 1; skip = 2; }
+        else if (!in_q && q[0] == '|' && q[1] == '|') { next = 2; skip = 2; }
+        if (next < 0) continue;
+        bool end = !*q;
+        *q = '\0';
+        bool run = op == 0 || (op == 1 && last_status == 0) || (op == 2 && last_status != 0);
+        if (run && !exec_line(p)) return false;
+        if (end) break;
+        op = next;
+        q += skip - 1;
+        p = q + 1;
     }
     return true;
 }
@@ -386,7 +416,7 @@ static int run_script(const char *path) {
     for (char *l = buf; *l;) {
         char *e = strchr(l, '\n');
         if (e) *e = '\0';
-        if (!exec_line(l)) break;
+        if (!exec_list(l)) break;
         if (!e) break;
         l = e + 1;
     }
@@ -399,9 +429,16 @@ int main(int argc, char **argv) {
     snprintf(sh_user, sizeof sh_user, "%s", user_by_uid(getuid(), &u) == 0 ? u.name : "lumanov");
     set_var("HOME", sh_home);
     set_var("USER", sh_user);
-    set_var("PATH", "/bin");
+    set_var("PATH", "/bin:/usr/bin:/sbin:/usr/sbin");
 
-    if (argc > 1) return run_script(argv[1]) < 0 ? 1 : 0;
+    int ai = 1;
+    while (ai < argc && (!strcmp(argv[ai], "-l") || !strcmp(argv[ai], "-i") || !strcmp(argv[ai], "--login"))) ai++;
+    if (ai < argc && !strcmp(argv[ai], "-c")) {         /* sh -c "komut" (su -c, system() ...) */
+        if (ai + 1 >= argc) { printf("sh: -c: komut eksik\n"); return 2; }
+        exec_list(argv[ai + 1]);
+        return last_status;
+    }
+    if (ai < argc) return run_script(argv[ai]) < 0 ? 1 : 0;
 
     chdir(sh_home);
     printf("\n\033[36mLumanovOS\033[0m kabuguna hos geldin! Komutlar icin 'help' yaz.\n\n");
@@ -416,7 +453,7 @@ int main(int argc, char **argv) {
             snprintf(short_cwd, sizeof short_cwd, "~%s", cwd + hl);
             disp = short_cwd;
         }
-        printf("\033[32m%s\033[0m:\033[34m%s\033[0m$ ", sh_user, disp);
+        printf("\033[%sm%s\033[0m:\033[34m%s\033[0m%s ", getuid() == 0 ? "31" : "32", sh_user, disp, getuid() == 0 ? "#" : "$");
         if (sh_readline(line, sizeof line) < 0) return 0;
         if (!line[0]) continue;
         if (nhist == 0 || strcmp(hist[nhist - 1], line) != 0) {
@@ -426,6 +463,6 @@ int main(int argc, char **argv) {
             }
             snprintf(hist[nhist++], LINE, "%s", line);
         }
-        if (!exec_line(line)) return 0;
+        if (!exec_list(line)) return 0;
     }
 }

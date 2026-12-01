@@ -13,7 +13,7 @@ typedef struct { uint32_t *px; int w, h, pitch; rect_t clip; } canvas_t;
 #define FONT_W 8
 #define FONT_H 16
 
-enum { ICON_TERMINAL, ICON_FILES, ICON_NOTES, ICON_MONITOR, ICON_CALC, ICON_ABOUT, ICON_SETTINGS, ICON_TRASH, ICON_DISK, ICON_PHOTOS, ICON_VIDEO, ICON_BROWSER, ICON_FIREFOX = 14 };
+enum { ICON_TERMINAL, ICON_FILES, ICON_NOTES, ICON_MONITOR, ICON_CALC, ICON_ABOUT, ICON_SETTINGS, ICON_TRASH, ICON_DISK, ICON_PHOTOS, ICON_VIDEO, ICON_BROWSER, ICON_FIREFOX = 14, ICON_APPS = 15 };
 
 rect_t rect_make(int x, int y, int w, int h);
 rect_t rect_intersect(rect_t a, rect_t b);

@@ -165,15 +165,48 @@ def depmod(moddir):
     return len(mods)
 
 
+SETUID = ("bin/sudo",)
+
+
+def hesap_dosyalari():
+    """/etc/passwd, /etc/group, /etc/shadow: root kilitli, yoneticiler sudo grubunda"""
+    users = []
+    for l in open(os.path.join(ROOT, "rootfs", "etc", "kullanicilar"), encoding="utf-8"):
+        f = l.rstrip("\n").split(":")
+        if len(f) == 5 and f[0] and not f[0].startswith("#") and int(f[1]) >= 1000:
+            users.append((f[0], int(f[1]), f[2], f[3], f[4] == "1"))
+    pw = {}
+    pp = os.path.join(ROOT, "rootfs", "etc", "parolalar")
+    if os.path.exists(pp):
+        for l in open(pp, encoding="utf-8"):
+            f = l.rstrip("\n").split(":")
+            if len(f) == 3:
+                pw[f[0]] = "$lum$%s$%s" % (f[1], f[2]) if f[2] else ""
+    gun = 20000
+    passwd = "root:x:0:0:root:/root:/bin/sh\nnobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n"
+    shadow = "root:*:%d:0:99999:7:::\nnobody:*:%d:0:99999:7:::\n" % (gun, gun)
+    for ad, uid, ev, tam, yon in users:
+        passwd += "%s:x:%d:%d:%s,,,:%s:/bin/sh\n" % (ad, uid, uid, tam, ev)
+        shadow += "%s:%s:%d:0:99999:7:::\n" % (ad, pw.get(ad, ""), gun)
+    hepsi = ",".join(u[0] for u in users)
+    yon = ",".join(u[0] for u in users if u[4])
+    group = ("root:x:0:\nsudo:x:27:%s\naudio:x:29:%s\nvideo:x:44:%s\nplugdev:x:46:%s\nshadow:x:42:\n"
+             "users:x:100:%s\nnetdev:x:108:%s\nnogroup:x:65534:\n") % (yon, hepsi, hepsi, hepsi, hepsi, hepsi)
+    for ad, uid, *_ in users:
+        group += "%s:x:%d:\n" % (ad, uid)
+    return [("passwd", passwd.encode(), 0o644, 0), ("group", group.encode(), 0o644, 0),
+            ("shadow", shadow.encode(), 0o640, 42)]
+
+
 class Cpio:
     def __init__(self):
         self.buf = io.BytesIO()
         self.ino = 1
         self.dirs = set()
 
-    def _hdr(self, name, mode, size, nlink=1):
+    def _hdr(self, name, mode, size, nlink=1, uid=0, gid=0):
         name_b = name.encode() + b"\0"
-        h = b"070701" + b"".join(b"%08X" % v for v in (self.ino, mode, 0, 0, nlink, 0, size, 0, 0, 0, 0, len(name_b), 0))
+        h = b"070701" + b"".join(b"%08X" % v for v in (self.ino, mode, uid, gid, nlink, 0, size, 0, 0, 0, 0, len(name_b), 0))
         self.ino += 1
         self.buf.write(h + name_b)
         self.buf.write(b"\0" * ((4 - (len(h) + len(name_b)) % 4) % 4))
@@ -190,10 +223,10 @@ class Cpio:
                 self.dirs.add(p)
                 self._hdr(p, stat.S_IFDIR | 0o755, 0, 2)
 
-    def file(self, path, data, mode=0o644):
+    def file(self, path, data, mode=0o644, uid=0, gid=0):
         path = path.strip("/")
         self.mkdir(os.path.dirname(path))
-        self._hdr(path, stat.S_IFREG | mode, len(data))
+        self._hdr(path, stat.S_IFREG | mode, len(data), 1, uid, gid)
         self._data(data)
 
     def symlink(self, path, target):
@@ -203,7 +236,7 @@ class Cpio:
         self._hdr(path, stat.S_IFLNK | 0o777, len(t))
         self._data(t)
 
-    def tree(self, src, dst="/"):
+    def tree(self, src, dst="/", skip=()):
         for d, dirs, fs in os.walk(src):
             dirs.sort()
             rel = os.path.relpath(d, src)
@@ -213,10 +246,15 @@ class Cpio:
             for f in sorted(fs):
                 p = os.path.join(d, f)
                 target = (base + "/" + f).strip("/") if base != "." else f
+                if target in skip:
+                    continue
                 if os.path.islink(p):
                     self.symlink(target, os.readlink(p))
                 else:
-                    self.file(target, open(p, "rb").read(), os.stat(p).st_mode & 0o777)
+                    mode = os.stat(p).st_mode & 0o7777
+                    if target in SETUID:
+                        mode = 0o4755                   # sudo: root olarak calisir, kendisi yetki denetler
+                    self.file(target, open(p, "rb").read(), mode)
 
     def finish(self):
         self._hdr("TRAILER!!!", 0, 0)
@@ -229,7 +267,7 @@ BUSYBOX_APPLETS = ["sh", "ash", "init", "mount", "umount", "modprobe", "insmod",
                    "ps", "top", "free", "df", "du", "vi", "less", "head", "tail", "sed", "awk", "kill", "ln", "cp",
                    "mv", "rm", "ping", "wget", "nc", "lspci", "lsusb", "hexdump", "env", "sync", "date", "clear",
                    "true", "false", "test", "[", "xzcat", "stty", "fbset", "switch_root", "uptime", "touch", "which",
-                   "dd", "seq", "mountpoint", "readlink", "basename", "dirname", "tee", "xargs", "blockdev"]
+                   "dd", "seq", "mountpoint", "readlink", "basename", "dirname", "tee", "xargs", "blockdev", "stat", "su", "id", "groups", "passwd", "chgrp", "expr"]
 
 
 def vga_font(pk):
@@ -484,14 +522,19 @@ tty 0:0 666
 ptmx 0:0 666
 fuse 0:0 666
 kvm 0:0 660
-snd/.* 0:0 666
-dri/.* 0:0 666
+snd/.* 0:29 660
+dri/.* 0:44 660
 """)
-    c.file("etc/profile", b'export PATH=/bin:/usr/bin:/sbin\nPS1="lumanov:\\w# "\n')
+    c.file("etc/profile", b'export PATH=/bin:/usr/bin:/sbin\nPS1="\\u@\\h:\\w\\$ "\n')
     c.file("etc/hostname", b"lumanov\n")
     # bizim sistemimiz: /etc, /home, yazi tipleri (rootfs/), programlar (ek dizin)
-    for sub in ("etc", "home"):
-        c.tree(os.path.join(ROOT, "rootfs", sub), sub)
+    # kullanicilar: standart Linux dosyalari (rootfs/etc/kullanicilar + parolalar'dan uretilir)
+    for name, data, mode, gid in hesap_dosyalari():
+        c.file("etc/" + name, data, mode, 0, gid)
+    c._hdr("root", stat.S_IFDIR | 0o700, 0, 2)
+    c.dirs.add("root")
+    c.tree(os.path.join(ROOT, "rootfs", "etc"), "etc", skip=("etc/kullanicilar", "etc/parolalar"))
+    c.tree(os.path.join(ROOT, "rootfs", "home"), "home")
     c.tree(os.path.join(ROOT, "rootfs", "usr/share/fonts"), "usr/share/fonts")
     font = vga_font(pk)
     if font:

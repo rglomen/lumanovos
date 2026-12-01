@@ -123,7 +123,11 @@ static const struct app apps[] = {
 };
 #define APP_N ((int)ARRAY_SIZE(apps))
 enum { APP_FILES, APP_FIREFOX, APP_TERMINAL, APP_NOTES, APP_PHOTOS, APP_VIDEO, APP_CALC, APP_MONITOR, APP_SETTINGS, APP_ABOUT, APP_INSTALL };
-#define DOCK_APPS 9                 /* apps[0..8] + ayirici + cop kutusu */
+#define DOCK_APPS 9                 /* cekmece + 8 uygulama + ayirici + cop kutusu */
+#define DOCK_DRAWER (-1)
+/* dock yuvalari: apps[] indeksi; DOCK_DRAWER = uygulama cekmecesi (tum uygulamalar) */
+static const int dock_apps[DOCK_APPS] = {DOCK_DRAWER, APP_FILES, APP_FIREFOX, APP_TERMINAL, APP_NOTES,
+                                         APP_PHOTOS, APP_VIDEO, APP_MONITOR, APP_SETTINGS};
 #define DOCK_N (DOCK_APPS + 1)
 #define DOCK_TRASH DOCK_APPS
 
@@ -137,7 +141,7 @@ static const struct { const char *label, *path; int icon; } desk_icons[] = {
 enum {
     A_NONE, A_ABOUT, A_SETTINGS, A_MONITOR, A_LOCK, A_RESTART, A_SHUTDOWN, A_NEW_WINDOW,
     A_CLOSE, A_MINIMIZE, A_ZOOM, A_NEXT, A_FOCUS, A_HELP, A_TERMINAL, A_FILES, A_WALLPAPER, A_SEARCH,
-    A_WIDGETS, A_LOGOUT,
+    A_WIDGETS, A_LOGOUT, A_DRAWER,
 };
 enum { M_NONE = -1, M_LOGO, M_APP, M_FILE, M_WINDOW, M_HELP, M_CONTEXT };
 #define MB_N 5
@@ -221,12 +225,22 @@ static int cpu_hist[32], cpu_now, cpu_n;
 static bool welcomed, login_need_pw;
 static char clip_buf[WS_CLIP_MAX];
 static int clip_len;
+static uint32_t *blurbuf;               /* bulanik duvar kagidi (giris ekrani, cekmece) */
+static bool blur_ok;
+static int ease(uint64_t t, int dur);
 
 bool wm_available(void) { return available; }
 bool wm_active(void) { return active; }
 const uint8_t *wm_font(void) { return font; }
 
 /* ------------------------------------------------------------ yardimcilar */
+static bool pid_alive_q(int pid) {
+    if (pid <= 0) return false;
+    struct lum_procinfo p[128];
+    int n = ps(p, 128);
+    for (int i = 0; i < n; i++) if (p[i].pid == pid && p[i].state != PS_ZOMBIE) return true;
+    return false;
+}
 
 static void add_dirty(rect_t r) {
     r = rect_intersect(r, rect_make(0, 0, W, H));
@@ -520,6 +534,14 @@ static bool app_running(int ai) {
     return false;
 }
 
+/* oturumda baslatilan surecler (root oturumunda cikista yalnizca bunlar kapatilir) */
+static int sess_pids[64], nsess;
+static void sess_add(int pid) {
+    if (pid <= 0) return;
+    for (int i = 0; i < nsess; i++) if (!pid_alive_q(sess_pids[i])) { sess_pids[i] = pid; return; }
+    if (nsess < 64) sess_pids[nsess++] = pid;
+}
+
 /* X11 sunucusu (Linux grafik uygulamalari icin): oturumla birlikte, arka planda */
 static int x11_pid = -1;
 static void start_x11(void) {
@@ -532,6 +554,7 @@ static void start_x11(void) {
     }
     char *argv[] = {"xsunucu", 0};
     x11_pid = spawn("/bin/xsunucu", argv, SPAWN_DETACH | SPAWN_AS_UID | session.uid << 16);
+    sess_add(x11_pid);
 }
 
 static void spawn_app(const char *path, const char *proc, const char *arg) {
@@ -542,8 +565,9 @@ static void spawn_app(const char *path, const char *proc, const char *arg) {
     bool as_root = live_mode && !strcmp(proc, "kurulum");
     int pid = spawn(path, argv, SPAWN_DETACH | (as_root ? 0 : SPAWN_AS_UID | session.uid << 16));
     if (pid < 0) { printf("[ws] %s baslatilamadi: %d\n", path, pid); return; }
+    sess_add(pid);
     for (int i = 0; i < DOCK_APPS; i++)         /* dock simgesi pencere acilana dek ziplar */
-        if (!strcmp(apps[i].proc, proc)) { bounce_t0[i] = ticks() | 1; add_dirty(dock_area()); }
+        if (dock_apps[i] >= 0 && !strcmp(apps[dock_apps[i]].proc, proc)) { bounce_t0[i] = ticks() | 1; add_dirty(dock_area()); }
 }
 
 /* Uygulama aciksa one getir, degilse baslat */
@@ -700,6 +724,7 @@ static void set_wallpaper(int style) {
         gfx_canvas(&c, wallpaper, W, H, W);
         gfx_wallpaper(&c, wallpaper_style);
     }
+    blur_ok = false;
     dirty_all();
 }
 
@@ -763,6 +788,7 @@ static void menu_open(int which, int x, int y) {
         menu_sep();
         menu_add("Sistem Ayarları…", A_SETTINGS, 0, false);
         menu_add("Sistem İzleyici", A_MONITOR, 0, false);
+        menu_add("Uygulamalar\tAlt+A", A_DRAWER, 0, false);
         menu_add("Ara…\tAlt+Boşluk", A_SEARCH, 0, false);
         menu_sep();
         menu_add("Ekranı Kilitle", A_LOCK, 0, false);
@@ -845,6 +871,7 @@ static int menu_item_at(int x, int y) {
 }
 
 static void open_spotlight(void);
+static void open_drawer(void);
 static void logout(void);
 static void start_fade(void);
 
@@ -858,6 +885,7 @@ static void do_action(int action, int arg) {
     case A_HELP:      spawn_app(apps[APP_NOTES].path, apps[APP_NOTES].proc, "/etc/yardim.txt"); break;
     case A_WALLPAPER: cfg.wp_image[0] = 0; set_wallpaper(wallpaper_style + 1); break;
     case A_SEARCH:    open_spotlight(); break;
+    case A_DRAWER:    open_drawer(); break;
     case A_WIDGETS:
         widgets_on = !widgets_on;
         for (int i = 0; i < 3; i++) widget_dirty(i);
@@ -967,6 +995,182 @@ static void spot_key(uint32_t key, uint32_t ch) {
         spot.sel = 0;
     }
     spot_filter();
+}
+
+/* ------------------------------------------------------------ buzlu cam (bulanik duvar kagidi) */
+/* giris ekrani ve uygulama cekmecesi icin: duvar kagidi 16'da bire kucultulup
+ * yumusakca buyutulur (ucuz ama guzel bir bulaniklik), sonra hafif karartilir */
+
+static void make_blur(void) {
+    if (blur_ok && blurbuf) return;
+    free(blurbuf);
+    blurbuf = malloc((size_t)W * H * 4);
+    if (!blurbuf) return;
+    enum { F = 16 };
+    int sw = (W + F - 1) / F + 1, sh = (H + F - 1) / F + 1;
+    uint32_t *sm = malloc((size_t)sw * sh * 4 * 3);
+    if (!sm) { memcpy(blurbuf, wallpaper, (size_t)W * H * 4); blur_ok = true; return; }
+    for (int by = 0; by < sh; by++)
+        for (int bx = 0; bx < sw; bx++) {
+            uint32_t r = 0, g = 0, b = 0, n = 0;
+            for (int y = by * F - F / 2; y < by * F + F / 2; y += 2)
+                for (int x = bx * F - F / 2; x < bx * F + F / 2; x += 2) {
+                    int cx = x < 0 ? 0 : x >= W ? W - 1 : x, cy = y < 0 ? 0 : y >= H ? H - 1 : y;
+                    uint32_t p = wallpaper[(size_t)cy * W + cx];
+                    r += p >> 16 & 255; g += p >> 8 & 255; b += p & 255; n++;
+                }
+            sm[by * sw + bx] = RGB(r / n, g / n, b / n);
+        }
+    for (int y = 0; y < H; y++) {
+        int fy = y * 256 / F, y0 = fy >> 8, wy = fy & 255;
+        if (y0 >= sh - 1) { y0 = sh - 2; wy = 255; }
+        uint32_t *d = blurbuf + (size_t)y * W;
+        for (int x = 0; x < W; x++) {
+            int fx = x * 256 / F, x0 = fx >> 8, wx = fx & 255;
+            if (x0 >= sw - 1) { x0 = sw - 2; wx = 255; }
+            uint32_t a = sm[y0 * sw + x0], b = sm[y0 * sw + x0 + 1], c = sm[(y0 + 1) * sw + x0], e = sm[(y0 + 1) * sw + x0 + 1];
+            uint32_t top = gfx_mix(a, b, wx), bot = gfx_mix(c, e, wx);
+            d[x] = gfx_mix(top, bot, wy);
+        }
+    }
+    free(sm);
+    blur_ok = true;
+}
+
+static void draw_blur_bg(int dim) {
+    make_blur();
+    rect_t c = scr.clip;
+    for (int y = c.y; y < c.y + c.h; y++)
+        memcpy(backbuf + (size_t)y * W + c.x, (blurbuf ? blurbuf : wallpaper) + (size_t)y * W + c.x, (size_t)c.w * 4);
+    if (dim) gfx_blend(&scr, 0, 0, W, H, RGB(0, 0, 0), dim);
+}
+
+/* ------------------------------------------------------------ uygulama cekmecesi (Launchpad) */
+static struct { bool open; char q[48]; int list[APP_N], n, hover, sel; uint64_t t0; } drawer = {.hover = -1};
+#define DR_CELL_W 150
+#define DR_CELL_H 136
+#define DR_ICON   84
+
+static bool drawer_visible(int ai) { return ai != APP_INSTALL || live_mode; }
+
+static void drawer_filter(void) {
+    char q[48], l[64], p[32];
+    lower_ascii(drawer.q, q, sizeof q);
+    drawer.n = 0;
+    for (int i = 0; i < APP_N; i++) {
+        if (!drawer_visible(i)) continue;
+        lower_ascii(apps[i].label, l, sizeof l);
+        lower_ascii(apps[i].proc, p, sizeof p);
+        if (contains(l, q) || contains(p, q)) drawer.list[drawer.n++] = i;
+    }
+    if (drawer.sel >= drawer.n) drawer.sel = drawer.n - 1;
+    if (drawer.sel < 0) drawer.sel = 0;
+}
+
+static int drawer_cols(void) { int c = (W - 120) / DR_CELL_W; return c > 7 ? 7 : c < 2 ? 2 : c; }
+static rect_t drawer_search(void) { return rect_make((W - 300) / 2, MENU_H + 30, 300, 34); }
+static rect_t drawer_cell(int k) {
+    int cols = drawer_cols(), n = drawer.n < cols ? drawer.n : cols;
+    int x0 = (W - n * DR_CELL_W) / 2, y0 = MENU_H + 110;
+    return rect_make(x0 + (k % cols) * DR_CELL_W, y0 + (k / cols) * DR_CELL_H, DR_CELL_W, DR_CELL_H);
+}
+static int drawer_hit(int x, int y) {
+    for (int k = 0; k < drawer.n; k++) {
+        rect_t c = drawer_cell(k);
+        rect_t ic = rect_make(c.x + 10, c.y + 4, c.w - 20, c.h - 8);
+        if (rect_contains(ic, x, y)) return k;
+    }
+    return -1;
+}
+
+static void open_drawer(void) {
+    menu_close();
+    if (spot.open) close_spotlight();
+    drawer.open = true;
+    drawer.q[0] = '\0';
+    drawer.sel = 0;
+    drawer.hover = -1;
+    drawer.t0 = ticks();
+    drawer_filter();
+    dirty_all();
+}
+
+static void close_drawer(void) {
+    drawer.open = false;
+    dirty_all();
+}
+
+static void drawer_launch(int k) {
+    if (k < 0 || k >= drawer.n) return;
+    int ai = drawer.list[k];
+    close_drawer();
+    launch(ai);
+}
+
+static void drawer_key(uint32_t key, uint32_t ch) {
+    size_t l = strlen(drawer.q);
+    int cols = drawer_cols();
+    if (key == KEY_ESC) { if (l) { drawer.q[0] = '\0'; drawer_filter(); dirty_all(); } else close_drawer(); return; }
+    if (key == KEY_ENTER) { drawer_launch(drawer.sel); return; }
+    if (key == KEY_RIGHT && drawer.sel < drawer.n - 1) drawer.sel++;
+    if (key == KEY_LEFT && drawer.sel > 0) drawer.sel--;
+    if (key == KEY_DOWN && drawer.sel + cols < drawer.n) drawer.sel += cols;
+    if (key == KEY_UP && drawer.sel - cols >= 0) drawer.sel -= cols;
+    if (key == KEY_BACKSPACE && l) {
+        do l--; while (l && (drawer.q[l] & 0xC0) == 0x80);
+        drawer.q[l] = '\0';
+        drawer_filter();
+    }
+    if (key == KEY_CHAR && ch >= 32 && l + 4 < sizeof drawer.q) {
+        l += (size_t)utf8_encode(ch, drawer.q + l);
+        drawer.q[l] = '\0';
+        drawer.sel = 0;
+        drawer_filter();
+    }
+    dirty_all();
+}
+
+static void draw_drawer(void) {
+    if (!drawer.open) return;
+    int e = cfg.anim ? ease(ticks() - drawer.t0, 18) : 1024;          /* 0..1024 acilis */
+    draw_blur_bg(70);
+    if (e < 1024) gfx_blend(&scr, 0, 0, W, H, RGB(0, 0, 0), 90 * (1024 - e) / 1024);
+    /* arama kutusu */
+    rect_t s = drawer_search();
+    gfx_round_blend(&scr, s.x, s.y, s.w, s.h, 10, RGB(255, 255, 255), 46);
+    gfx_round_blend(&scr, s.x + 1, s.y + 1, s.w - 2, s.h - 2, 9, RGB(30, 30, 36), 60);
+    gfx_circle(&scr, s.x + 20, s.y + 15, 7, RGB(225, 225, 232));
+    gfx_circle(&scr, s.x + 20, s.y + 15, 5, gfx_mix(RGB(30, 30, 36), RGB(255, 255, 255), 50));
+    gfx_line(&scr, s.x + 25, s.y + 20, s.x + 29, s.y + 24, RGB(225, 225, 232));
+    if (drawer.q[0]) {
+        int tw = gfx_text(&scr, s.x + 40, s.y + 9, drawer.q, RGB(255, 255, 255));
+        gfx_fill(&scr, s.x + 41 + tw, s.y + 8, 2, 18, RGB(255, 255, 255));
+    } else gfx_text(&scr, s.x + 40, s.y + 9, "Ara", RGB(200, 200, 210));
+    /* izgara: hafifce buyuyerek belirir */
+    int sc = 900 + 100 * e / 1024;
+    for (int k = 0; k < drawer.n; k++) {
+        int ai = drawer.list[k];
+        rect_t c = drawer_cell(k);
+        if (c.y + c.h > H - 30) break;
+        int is = DR_ICON * sc / 1000;
+        int ix = c.x + (c.w - is) / 2, iy = c.y + 12 + (DR_ICON - is) / 2;
+        if (k == drawer.hover || (k == drawer.sel && (drawer.q[0] || drawer.hover < 0)))
+            gfx_round_blend(&scr, c.x + 12, c.y + 2, c.w - 24, c.h - 6, 16, RGB(255, 255, 255), k == drawer.hover ? 40 : 26);
+        gfx_round_blend(&scr, ix + 3, iy + 5, is - 6, is - 4, is / 4, RGB(0, 0, 0), 28);
+        gfx_icon(&scr, ix, iy, is, apps[ai].icon);
+        const char *l = apps[ai].label;
+        int lw = gfx_text_width(l);
+        if (lw > c.w - 8) lw = c.w - 8;
+        int lx = c.x + (c.w - gfx_text_width(l)) / 2;
+        gfx_text(&scr, lx + 1, c.y + 108, l, RGB(0, 0, 0));
+        gfx_text(&scr, lx, c.y + 107, l, RGB(255, 255, 255));
+    }
+    if (!drawer.n) {
+        const char *t = "Uygulama bulunamadı";
+        gfx_text_scaled(&scr, (W - gfx_text_width_scaled(t, 2)) / 2, H / 2 - 20, t, RGB(230, 230, 235), 2);
+    }
+    const char *hint = "Yazarak ara  •  Enter ile aç  •  Esc ile kapat";
+    gfx_text(&scr, (W - gfx_text_width(hint)) / 2, H - 34, hint, RGB(210, 210, 220));
 }
 
 /* ------------------------------------------------------------ cizim */
@@ -1164,13 +1368,14 @@ static void draw_dock(void) {
     gfx_fill(&scr, dock_xs[DOCK_APPS] - DOCK_PAD / 2 - DOCK_SEP / 2, d.y + 10, 1, d.h - 20, RGB(255, 255, 255));
     for (int i = 0; i < DOCK_N; i++) {
         rect_t r = dock_item(i);
-        int icon = i == DOCK_TRASH ? ICON_TRASH : apps[i].icon;
+        int icon = i == DOCK_TRASH ? ICON_TRASH : dock_apps[i] == DOCK_DRAWER ? ICON_APPS : apps[dock_apps[i]].icon;
         gfx_icon(&scr, r.x, r.y - bounce_off(i), r.w, icon);
-        if (i < DOCK_APPS && app_running(i)) gfx_circle(&scr, r.x + r.w / 2, d.y + d.h - 4, 2, th.dot);
+        if (i < DOCK_APPS && dock_apps[i] >= 0 && app_running(dock_apps[i])) gfx_circle(&scr, r.x + r.w / 2, d.y + d.h - 4, 2, th.dot);
     }
     if (dock_hover >= 0) {
         rect_t r = dock_item(dock_hover);
-        const char *l = dock_hover == DOCK_TRASH ? "Çöp Kutusu" : apps[dock_hover].label;
+        const char *l = dock_hover == DOCK_TRASH ? "Çöp Kutusu" :
+                        dock_apps[dock_hover] == DOCK_DRAWER ? "Uygulamalar" : apps[dock_apps[dock_hover]].label;
         int tw = gfx_text_width(l) + 20;
         int lx = r.x + r.w / 2 - tw / 2, ly = r.y - 34;
         gfx_round_blend(&scr, lx + 1, ly + 2, tw, 24, 7, 0, 40);
@@ -1422,69 +1627,210 @@ static void draw_splash(void) {
     if (splash_pct > 2) gfx_round(&scr, bx, by, bw * splash_pct / 100, 6, 3, RGB(235, 235, 240));
 }
 
-static void draw_login(void) {
-    for (int y = scr.clip.y; y < scr.clip.y + scr.clip.h; y++)
-        memcpy(backbuf + y * W + scr.clip.x, wallpaper + y * W + scr.clip.x, (size_t)scr.clip.w * 4);
-    gfx_blend(&scr, 0, 0, W, H, RGB(0, 0, 0), 90);
+/* ---- giris ekrani: kullanici kartlari, "Diger kullanici" (or. root), parola, guc dugmeleri */
+static char login_name[32];                 /* "Diger kullanici": yazilan kullanici adi */
+static int login_field;                     /* 0 parola, 1 kullanici adi */
+static int login_hover = -1;                /* imlecin uzerindeki kart / dugme */
+static uint64_t login_shake_t0;
+static uint32_t *face_img[16];              /* ~/.face (kare, FACE_PX) */
+#define FACE_PX 128
 
+static bool login_other(void) { return !in_session && sel_user >= nusers; }
+static int login_cards(void) { return in_session ? 1 : nusers + 1; }
+static int login_gap(void) { int n = login_cards(), g = 150; if (n * g > W - 80) g = (W - 80) / n; return g; }
+static int login_cy(void) { return H / 2 - 20; }
+static int login_cx(int i) { int n = login_cards(); return W / 2 - (n - 1) * login_gap() / 2 + i * login_gap(); }
+static int login_shake(void) {
+    if (!login_shake_t0) return 0;
+    uint64_t t = ticks() - login_shake_t0;
+    if (t >= 40) { login_shake_t0 = 0; return 0; }
+    int amp = 14 * (40 - (int)t) / 40;
+    return (t / 3) % 2 ? amp : -amp;
+}
+static rect_t login_field_rect(int which) {         /* which 0: parola, 1: kullanici adi */
+    int y = login_cy() + 138;
+    if (login_other() && which == 0) y += 44;
+    return rect_make(W / 2 - 140 + login_shake(), y, 280, 36);
+}
+static rect_t login_power_rect(int i) { return rect_make(W / 2 - 100 + i * 150 - 22, H - 104, 44, 44); }
+
+static uint32_t avatar_color(const char *name) {
+    static const uint32_t pal[8] = {RGB(10, 132, 255), RGB(191, 90, 242), RGB(255, 55, 95), RGB(255, 159, 10),
+                                    RGB(48, 209, 88), RGB(100, 210, 255), RGB(94, 92, 230), RGB(255, 105, 180)};
+    uint32_t h = 5381;
+    for (const char *p = name; *p; p++) h = h * 33 + (uint8_t)*p;
+    return pal[h % 8];
+}
+
+static void load_faces(void) {
+    for (int i = 0; i < 16; i++) { free(face_img[i]); face_img[i] = 0; }
+    for (int i = 0; i < nusers && i < 16; i++) {
+        char p[96];
+        snprintf(p, sizeof p, "%s/.face", users[i].home);
+        struct lum_stat st;
+        if (stat(p, &st) < 0 || st.size > 4 * 1024 * 1024) continue;
+        struct image_info inf;
+        uint32_t *img = codec_load_image(p, &inf, 0);
+        if (!img) continue;
+        uint32_t *sq = malloc(FACE_PX * FACE_PX * 4);
+        if (sq) {                                       /* kareye kirp + olcekle */
+            int side = inf.width < inf.height ? inf.width : inf.height;
+            int dw = inf.width * FACE_PX / side, dh = inf.height * FACE_PX / side;
+            codec_blit_bilinear(sq, FACE_PX, 0, 0, FACE_PX, FACE_PX, (FACE_PX - dw) / 2, (FACE_PX - dh) / 2, dw, dh,
+                                img, inf.width, inf.height);
+            face_img[i] = sq;
+        }
+        free(img);
+    }
+}
+
+/* yuvarlak profil resmi: ~/.face ya da renkli zemin + bas harfler; ui < 0: "Diger kullanici" */
+static void draw_avatar(int cx, int cy, int r, int ui, const struct user *u, bool dim) {
+    uint32_t base = ui == -1 ? RGB(110, 110, 122) : avatar_color(u->name);
+    uint32_t top = gfx_mix(base, RGB(255, 255, 255), 70), bot = gfx_mix(base, RGB(0, 0, 0), 40);
+    uint32_t *face = ui >= 0 && ui < 16 ? face_img[ui] : 0;
+    for (int dy = -r; dy <= r; dy++) {
+        int y = cy + dy;
+        if (y < scr.clip.y || y >= scr.clip.y + scr.clip.h) continue;
+        for (int dx = -r; dx <= r; dx++) {
+            int x = cx + dx, d2 = dx * dx + dy * dy;
+            if (d2 > r * r || x < scr.clip.x || x >= scr.clip.x + scr.clip.w) continue;
+            uint32_t c;
+            if (face) c = face[((dy + r) * (FACE_PX - 1) / (2 * r)) * FACE_PX + (dx + r) * (FACE_PX - 1) / (2 * r)];
+            else c = gfx_mix(top, bot, (dy + r) * 255 / (2 * r));
+            if (dim) c = gfx_mix(c, RGB(40, 40, 50), 90);
+            int edge = r * r - d2;                      /* kenar yumusatma */
+            uint32_t *px = &backbuf[(size_t)y * W + x];
+            *px = edge < 2 * r ? gfx_mix(*px, c, 255 * edge / (2 * r)) : c;
+        }
+    }
+    if (face) return;
+    char ini[8] = "";
+    if (ui == -1) {                                     /* kisi silueti */
+        gfx_circle(&scr, cx, cy - r / 5, r / 3, RGB(235, 235, 240));
+        for (int dy = 0; dy < r / 2; dy++) {
+            int hw = r / 2 + dy / 3;
+            int y = cy + r / 5 + 4 + dy;
+            for (int dx = -hw; dx <= hw; dx++)
+                if ((dx * dx + (y - cy) * (y - cy)) < (r - 3) * (r - 3)) put_px(cx + dx, y, RGB(235, 235, 240));
+        }
+        return;
+    }
+    const char *nm = u->full[0] ? u->full : u->name;
+    const char *sp = strchr(nm, ' ');
+    ini[0] = nm[0];
+    if (sp && sp[1]) ini[1] = sp[1];
+    for (int k = 0; ini[k]; k++) {
+        if (ini[k] >= 'a' && ini[k] <= 'z') ini[k] -= 32;
+        if ((uint8_t)ini[k] >= 0x80) ini[k] = '?';
+    }
+    int sc = r >= 50 ? 3 : 2;
+    gfx_text_scaled(&scr, cx - gfx_text_width_scaled(ini, sc) / 2, cy - 8 * sc, ini, RGB(255, 255, 255), sc);
+}
+
+static void draw_field(rect_t f, const char *text, bool secret, const char *placeholder, bool focus, bool arrow) {
+    gfx_round_blend(&scr, f.x, f.y, f.w, f.h, f.h / 2, RGB(255, 255, 255), focus ? 80 : 50);
+    if (focus) {
+        gfx_round_blend(&scr, f.x - 2, f.y - 2, f.w + 4, f.h + 4, f.h / 2 + 2, accent, 60);
+        gfx_round_blend(&scr, f.x, f.y, f.w, f.h, f.h / 2, RGB(255, 255, 255), 70);
+    }
+    int tx = f.x + 18, ty = f.y + (f.h - 16) / 2;
+    char shown[100];
+    int k = 0;
+    if (secret) for (int i = 0, n = utf8_len(text); i < n && k < 90; i++) k += utf8_encode(0x2022, shown + k);
+    else k = snprintf(shown, sizeof shown, "%s", text);
+    shown[k] = '\0';
+    if (shown[0]) {
+        int tw = gfx_text(&scr, tx, ty, shown, RGB(255, 255, 255));
+        if (focus) gfx_fill(&scr, tx + tw + 1, ty - 1, 2, 18, RGB(255, 255, 255));
+    } else {
+        if (focus) gfx_fill(&scr, tx, ty - 1, 2, 18, RGB(255, 255, 255));
+        gfx_text(&scr, tx + (focus ? 6 : 0), ty, placeholder, RGB(215, 215, 225));
+    }
+    if (arrow) {
+        int ax = f.x + f.w - f.h / 2, ay = f.y + f.h / 2;
+        gfx_circle(&scr, ax, ay, f.h / 2 - 5, RGB(255, 255, 255));
+        for (int i = 0; i < 6; i++) {                   /* sag ok */
+            gfx_fill(&scr, ax - 5, ay - 1, 9, 2, RGB(70, 70, 82));
+            gfx_fill(&scr, ax + 3 - i, ay - 1 - i, 2, 2, RGB(70, 70, 82));
+            gfx_fill(&scr, ax + 3 - i, ay + i - 1, 2, 2, RGB(70, 70, 82));
+        }
+    }
+}
+
+static void draw_power_btn(int i, bool hover) {
+    rect_t b = login_power_rect(i);
+    int cx = b.x + 22, cy = b.y + 22;
+    gfx_circle(&scr, cx, cy, 22, gfx_mix(RGB(60, 60, 70), RGB(255, 255, 255), hover ? 110 : 60));
+    uint32_t ink = RGB(255, 255, 255), bg = gfx_mix(RGB(60, 60, 70), RGB(255, 255, 255), hover ? 110 : 60);
+    gfx_circle(&scr, cx, cy, 10, ink);
+    gfx_circle(&scr, cx, cy, 8, bg);
+    if (i) {                                            /* guc simgesi: ustte bosluk + cizgi */
+        gfx_fill(&scr, cx - 4, cy - 11, 9, 7, bg);
+        gfx_fill(&scr, cx - 1, cy - 13, 3, 11, ink);
+    } else {                                            /* yeniden baslat: ok ucu */
+        gfx_fill(&scr, cx + 2, cy - 11, 9, 8, bg);
+        for (int k = 0; k < 6; k++) gfx_fill(&scr, cx + 2 + k, cy - 13 + k, 6 - k, 1, ink);
+        gfx_fill(&scr, cx + 2, cy - 13, 1, 7, ink);
+    }
+    static const char *lbl[2] = {"Yeniden Başlat", "Kapat"};
+    gfx_text(&scr, cx - gfx_text_width(lbl[i]) / 2, b.y + 52, lbl[i], RGB(235, 235, 242));
+}
+
+static void draw_login(void) {
+    draw_blur_bg(80);
     int y, mo, d, h, mi, wd;
     civil(local_now(), &y, &mo, &d, &h, &mi, &wd);
     char t[64];
     snprintf(t, sizeof t, "%s %d %s", day_long[wd], d, mon_long[mo]);
-    gfx_text_scaled(&scr, (W - gfx_text_width_scaled(t, 2)) / 2, 70, t, RGB(235, 235, 240), 2);
+    int top = H / 2 - 300 > 36 ? H / 2 - 300 : 36;
+    gfx_text_scaled(&scr, (W - gfx_text_width_scaled(t, 2)) / 2, top, t, RGB(235, 235, 242), 2);
     snprintf(t, sizeof t, "%02d:%02d", h, mi);
-    gfx_text_scaled(&scr, (W - gfx_text_width_scaled(t, 7)) / 2, 108, t, RGB(255, 255, 255), 7);
+    gfx_text_scaled(&scr, (W - gfx_text_width_scaled(t, 7)) / 2, top + 38, t, RGB(255, 255, 255), 7);
 
-    /* kullanicilar: kilitliyken sadece oturum sahibi */
-    int n = in_session ? 1 : nusers;
-    int cy = H / 2 + 40, gap = 150, x0 = W / 2 - (n - 1) * gap / 2;
+    int n = login_cards(), cy = login_cy(), sh = login_shake();
     for (int i = 0; i < n; i++) {
-        struct user *u = in_session ? &session : &users[i];
+        bool other = !in_session && i == nusers;
+        struct user *u = in_session ? &session : other ? 0 : &users[i];
         bool sel = in_session || i == sel_user;
-        int cx = x0 + i * gap, r = sel ? 50 : 38;
-        if (sel) gfx_circle(&scr, cx, cy, r + 2, RGB(200, 200, 210));
-        gfx_circle(&scr, cx, cy, r, sel ? accent : gfx_mix(accent, RGB(60, 60, 70), 120));
-        const char *nm = u->full[0] ? u->full : u->name;
-        char ini[2] = {nm[0] >= 'a' && nm[0] <= 'z' ? (char)(nm[0] - 32) : nm[0], 0};
-        if ((uint8_t)ini[0] >= 0x80 || !ini[0]) ini[0] = '?';
-        int sc = sel ? 3 : 2;
-        gfx_text_scaled(&scr, cx - gfx_text_width_scaled(ini, sc) / 2, cy - 8 * sc, ini, RGB(255, 255, 255), sc);
-        gfx_text_bold(&scr, cx - gfx_text_width_bold(nm) / 2, cy + r + 10, nm, sel ? RGB(255, 255, 255) : RGB(200, 200, 210));
-    }
-    bool need_pw = login_need_pw;
-    int cx = W / 2;
-    rect_t f = rect_make(cx - 120, cy + 90, 240, 30);
-    gfx_round_blend(&scr, f.x, f.y, f.w, f.h, 15, RGB(255, 255, 255), 70);
-    char dots[96];
-    int pn = utf8_len(login_pw), k = 0;
-    for (int i = 0; i < pn && k < 90; i++) k += utf8_encode(0x2022, dots + k);
-    dots[k] = '\0';
-    if (pn) gfx_text(&scr, f.x + 16, f.y + 7, dots, RGB(255, 255, 255));
-    else gfx_text(&scr, f.x + 16, f.y + 7, need_pw ? "Parola" : "Giriş için Enter", RGB(220, 220, 228));
-    gfx_circle(&scr, f.x + f.w - 15, f.y + 15, 11, RGB(255, 255, 255));
-    gfx_text_bold(&scr, f.x + f.w - 19, f.y + 7, ">", RGB(60, 60, 70));
-    if (login_msg[0]) gfx_text(&scr, cx - gfx_text_width(login_msg) / 2, f.y + 40, login_msg, RGB(255, 140, 140));
-    if (!in_session && nusers > 1)
-        gfx_text(&scr, cx - gfx_text_width("← → kullanıcı seç") / 2, f.y + 62, "← → kullanıcı seç", RGB(200, 200, 210));
-
-    static const char *btn[2] = {"Yeniden Başlat", "Kapat"};
-    for (int i = 0; i < 2; i++) {
-        int bx = W / 2 - 110 + i * 150, by = H - 80;
-        int cx2 = bx + 30;
-        gfx_circle(&scr, cx2, by, 19, RGB(255, 255, 255));
-        gfx_circle(&scr, cx2, by, 17, RGB(70, 70, 80));
-        gfx_circle(&scr, cx2, by, 9, RGB(255, 255, 255));        /* halka */
-        gfx_circle(&scr, cx2, by, 7, RGB(70, 70, 80));
-        if (i) {                                                  /* guc: ustte bosluk + cizgi */
-            gfx_fill(&scr, cx2 - 3, by - 10, 7, 6, RGB(70, 70, 80));
-            gfx_fill(&scr, cx2 - 1, by - 12, 3, 10, RGB(255, 255, 255));
-        } else {                                                  /* yeniden: ok ucu */
-            gfx_fill(&scr, cx2 + 2, by - 10, 8, 7, RGB(70, 70, 80));
-            for (int k = 0; k < 5; k++) gfx_fill(&scr, cx2 + 2 + k, by - 12 + k, 5 - k, 1, RGB(255, 255, 255));
-            gfx_fill(&scr, cx2 + 2, by - 12, 1, 6, RGB(255, 255, 255));
+        int cx = login_cx(i) + (sel ? sh : 0), r = sel ? 56 : 40;
+        if (sel) {
+            gfx_circle(&scr, cx, cy, r + 4, RGB(255, 255, 255));
+            gfx_circle(&scr, cx, cy, r + 2, gfx_mix(RGB(255, 255, 255), RGB(0, 0, 0), 40));
+        } else if (i == login_hover) gfx_circle(&scr, cx, cy, r + 3, gfx_mix(RGB(255, 255, 255), RGB(0, 0, 0), 110));
+        int fi = i;
+        if (in_session) { fi = -2; for (int k = 0; k < nusers; k++) if (users[k].uid == session.uid) fi = k; }
+        draw_avatar(cx, cy, r, other ? -1 : fi, u ? u : &session, !sel && i != login_hover);
+        const char *nm = other ? "Diğer Kullanıcı" : (u->full[0] ? u->full : u->name);
+        if (sel) {
+            gfx_text_scaled(&scr, cx - gfx_text_width_scaled(nm, 2) / 2, cy + r + 8, nm, RGB(255, 255, 255), 2);
+            const char *sub = other ? "Kullanıcı adı ile giriş" : in_session ? "Ekran kilitli" :
+                              u->uid == 0 ? "Sistem yöneticisi (root)" : u->admin ? "Yönetici" : "Standart kullanıcı";
+            gfx_text(&scr, cx - gfx_text_width(sub) / 2, cy + r + 44, sub, RGB(210, 210, 222));
+        } else {
+            gfx_text_bold(&scr, cx - gfx_text_width_bold(nm) / 2 + 1, cy + r + 11, nm, RGB(0, 0, 0));
+            gfx_text_bold(&scr, cx - gfx_text_width_bold(nm) / 2, cy + r + 10, nm, RGB(225, 225, 232));
         }
-        gfx_text(&scr, bx + 30 - gfx_text_width(btn[i]) / 2, by + 24, btn[i], RGB(235, 235, 240));
     }
+    bool other = login_other();
+    if (other) draw_field(login_field_rect(1), login_name, false, "Kullanıcı adı", login_field == 1, false);
+    draw_field(login_field_rect(0), login_pw, true, login_need_pw || other ? "Parola" : "Giriş için Enter",
+               !other || login_field == 0, true);
+    rect_t f = login_field_rect(0);
+    if (login_msg[0]) {
+        gfx_round_blend(&scr, W / 2 - gfx_text_width(login_msg) / 2 - 12, f.y + 46, gfx_text_width(login_msg) + 24, 26, 13,
+                        RGB(200, 40, 40), 150);
+        gfx_text(&scr, W / 2 - gfx_text_width(login_msg) / 2, f.y + 51, login_msg, RGB(255, 255, 255));
+    } else if (!in_session && n > 1) {
+        const char *hint = other ? "Tab: alan değiştir  •  ← →: kullanıcı seç" : "← →: kullanıcı seç";
+        gfx_text(&scr, W / 2 - gfx_text_width(hint) / 2, f.y + 52, hint, RGB(200, 200, 212));
+    }
+    for (int i = 0; i < 2; i++) draw_power_btn(i, login_hover == 100 + i);
+    char bl[64];
+    snprintf(bl, sizeof bl, "LumanovOS " LUM_VERSION "%s", live_mode ? "  •  canlı mod" : "");
+    gfx_text(&scr, 18, H - 30, bl, RGB(205, 205, 215));
+    snprintf(bl, sizeof bl, "%s  •  %s", cfg.host[0] ? cfg.host : "lumanov", cfg.kbd_us ? "US" : "TR-Q");
+    gfx_text(&scr, W - 18 - gfx_text_width(bl), H - 30, bl, RGB(205, 205, 215));
 }
 
 static void draw_power(void) {
@@ -1617,7 +1963,7 @@ static rect_t lerp_rect(rect_t a, rect_t b, int e) {
 static rect_t dock_target(struct window *w) {
     dock_layout();
     for (int i = 0; i < DOCK_APPS; i++)
-        if (win_matches_app(w, i)) return dock_item(i);
+        if (dock_apps[i] >= 0 && win_matches_app(w, dock_apps[i])) return dock_item(i);
     rect_t d = dock_rect();
     return rect_make(d.x + d.w / 2 - 24, d.y + 10, 48, 48);
 }
@@ -1783,9 +2129,10 @@ static void compose(void) {
         draw_ghosts();
         draw_dock();
         draw_menubar();
-        draw_notes();
         draw_menu();
         draw_spotlight();
+        draw_drawer();
+        draw_notes();
         draw_cursor();
     } else if (state == ST_LOGIN) {
         draw_login();
@@ -1830,6 +2177,8 @@ static void start_fade(void) {
 static bool anim_step(void) {
     bool busy = false;
     uint64_t now = ticks();
+    if (drawer.open && cfg.anim && now - drawer.t0 <= 20) { dirty_all(); busy = true; }
+    if (state == ST_LOGIN && login_shake_t0) { dirty_all(); busy = true; if (now - login_shake_t0 >= 40) login_shake_t0 = 0; }
     if (fading) {
         if (now - fade_t0 >= T_FADE) fading = false;
         dirty_all();
@@ -1879,7 +2228,7 @@ static bool anim_step(void) {
         if (!bounce_t0[i]) continue;
         uint64_t t = now - bounce_t0[i];
         /* pencere acildiysa ya da 3 sn gectiyse, zipla bittiginde dur */
-        if ((app_running(i) && t >= 25) || t >= 300) { if (t % 50 < 3) { bounce_t0[i] = 0; } }
+        if ((dock_apps[i] >= 0 && app_running(dock_apps[i]) && t >= 25) || t >= 300) { if (t % 50 < 3) { bounce_t0[i] = 0; } }
         add_dirty(dock_area());
         busy = true;
     }
@@ -1925,24 +2274,40 @@ static int resize_zone(int wi, int x, int y) {
 }
 
 static void refresh_login_pw(void) {
-    struct user *cu = in_session ? &session : nusers ? &users[sel_user] : 0;
-    login_need_pw = cu && !user_check_password(cu->name, "");
+    struct user *cu = in_session ? &session : (nusers && sel_user < nusers) ? &users[sel_user] : 0;
+    login_need_pw = !cu || !user_check_password(cu->name, "");
 }
 
 static void reload_users(void) {
     nusers = user_list(users, 16);
-    if (sel_user >= nusers) sel_user = 0;
+    if (sel_user > nusers) sel_user = 0;
+    load_faces();
     refresh_login_pw();
 }
 
+static void login_fail(const char *msg) {
+    login_pw[0] = '\0';
+    strlcpy(login_msg, msg, sizeof login_msg);
+    login_shake_t0 = ticks() | 1;
+    sound_play(SOUND_ERROR);
+    dirty_all();
+}
+
 static void login_try(void) {
-    struct user *u = in_session ? &session : nusers ? &users[sel_user] : 0;
-    if (!u) return;
+    struct user tmp, *u;
+    if (in_session) u = &session;
+    else if (login_other()) {
+        if (!login_name[0]) { login_field = 1; login_fail("Kullanıcı adını yaz"); return; }
+        if (user_by_name(login_name, &tmp) < 0) { login_fail("Kullanıcı adı ya da parola yanlış"); return; }
+        u = &tmp;
+    } else if (nusers) u = &users[sel_user];
+    else return;
+    if (user_locked(u->name)) {
+        login_fail(u->uid == 0 ? "root hesabı devre dışı (Ayarlar > Kullanıcılar)" : "Bu hesap kilitli");
+        return;
+    }
     if (!user_check_password(u->name, login_pw)) {
-        login_pw[0] = '\0';
-        strlcpy(login_msg, "Parola yanlış, tekrar dene", sizeof login_msg);
-        sound_play(SOUND_ERROR);
-        dirty_all();
+        login_fail(login_other() ? "Kullanıcı adı ya da parola yanlış" : "Parola yanlış, tekrar dene");
         return;
     }
     bool fresh = !in_session;
@@ -1951,12 +2316,14 @@ static void login_try(void) {
     set_wallpaper(cfg.wallpaper);
     start_fade();
     state = ST_DESKTOP;
-    login_pw[0] = login_msg[0] = '\0';
+    login_pw[0] = login_msg[0] = login_name[0] = '\0';
+    login_field = 0;
     if (!welcomed) {
         welcomed = true;
         char t[64];
         snprintf(t, sizeof t, "Hoş geldin, %s", cfg.user);
-        wm_notify(t, "LumanovOS " LUM_VERSION " hazır. Alt+Boşluk ile uygulama arayabilirsin.", -1);
+        wm_notify(t, session.uid == 0 ? "root olarak oturum açtın: tüm sistem değişikliklerine yetkin var, dikkatli ol."
+                                       : "LumanovOS " LUM_VERSION " hazır. Alt+A: uygulamalar, Alt+Boşluk: ara.", -1);
         if (cfg.startup_sound) sound_play(SOUND_STARTUP);
         if (live_mode)
             wm_notify("Canlı mod", "Sistem RAM'den çalışıyor, değişiklikler kaydedilmez. Diske kurmak için: LumanovOS Kurulum.", ICON_DISK);
@@ -2047,9 +2414,16 @@ static int64_t share_ctl(int64_t arg, const char *str, bool admin, char *out, si
 /* oturumu kapat: kullanicinin tum sureclerini sonlandir, giris ekranina don */
 static void logout(void) {
     if (!in_session) return;
-    struct lum_procinfo p[64];
-    int n = ps(p, 64);
-    for (int i = 0; i < n; i++) if (p[i].user && p[i].uid == session.uid) kill(p[i].pid);
+    struct lum_procinfo p[128];
+    int n = ps(p, 128), me = getpid();
+    if (session.uid != 0) {                     /* kullanicinin tum surecleri */
+        for (int i = 0; i < n; i++) if (p[i].user && p[i].uid == session.uid && p[i].pid != me) kill(p[i].pid);
+    } else {                                    /* root oturumu: yalnizca oturumda acilanlar ve pencereler */
+        for (int i = 0; i < nsess; i++) if (sess_pids[i] != me && pid_alive_q(sess_pids[i])) kill(sess_pids[i]);
+        for (int i = 0; i < MAX_WIN; i++) if (wins[i].used && wins[i].pid != me) kill(wins[i].pid);
+    }
+    nsess = 0;
+    x11_pid = -1;
     printf("[ws] oturum kapandi: %s\n", session.name);
     in_session = false;
     start_fade();
@@ -2061,31 +2435,45 @@ static void logout(void) {
     dirty_all();
 }
 
-static void login_click(void) {
-    int n = in_session ? 1 : nusers;
-    int cy = H / 2 + 40, gap = 150, x0 = W / 2 - (n - 1) * gap / 2;
+static int login_hit(int x, int y) {
+    int n = login_cards(), cy = login_cy();
     for (int i = 0; i < n && !in_session; i++) {
-        int dx = cur_x - (x0 + i * gap), dy = cur_y - cy;
-        if (dx * dx + dy * dy <= 50 * 50 && sel_user != i) {
-            sel_user = i;
-            login_pw[0] = login_msg[0] = '\0';
-            refresh_login_pw();
-            dirty_all();
-            return;
-        }
+        int dx = x - login_cx(i), dy = y - cy, r = i == sel_user ? 60 : 46;
+        if (dx * dx + dy * dy <= r * r) return i;
     }
-    rect_t f = rect_make(W / 2 - 120, cy + 90, 240, 30);
-    int dx = cur_x - (f.x + f.w - 15), dy = cur_y - (f.y + 15);
-    if (dx * dx + dy * dy <= 144) { login_try(); return; }
     for (int i = 0; i < 2; i++) {
-        int bx = W / 2 - 110 + i * 150 + 30, by = H - 80;
-        dx = cur_x - bx;
-        dy = cur_y - by;
-        if (dx * dx + dy * dy <= 324) { power_action = i ? 0 : 1; state = ST_POWER; dirty_all(); }
+        rect_t b = login_power_rect(i);
+        if (rect_contains(rect_make(b.x - 30, b.y, b.w + 60, b.h + 20), x, y)) return 100 + i;
     }
+    return -1;
+}
+
+static void login_select(int i) {
+    if (i == sel_user) return;
+    sel_user = i;
+    login_pw[0] = login_msg[0] = login_name[0] = '\0';
+    login_field = login_other() ? 1 : 0;
+    refresh_login_pw();
+    dirty_all();
+}
+
+static void login_click(void) {
+    int k = login_hit(cur_x, cur_y);
+    if (k >= 100) { power_action = k == 100 ? 1 : 0; state = ST_POWER; dirty_all(); return; }
+    if (k >= 0) { login_select(k); return; }
+    if (login_other() && rect_contains(login_field_rect(1), cur_x, cur_y)) { login_field = 1; dirty_all(); return; }
+    rect_t f = login_field_rect(0);
+    if (rect_contains(rect_make(f.x + f.w - f.h, f.y, f.h, f.h), cur_x, cur_y)) { login_try(); return; }
+    if (rect_contains(f, cur_x, cur_y)) { login_field = 0; dirty_all(); }
 }
 
 static void left_down(void) {
+    if (drawer.open) {
+        int k = drawer_hit(cur_x, cur_y);
+        if (k >= 0) drawer_launch(k);
+        else if (!rect_contains(drawer_search(), cur_x, cur_y)) close_drawer();
+        return;
+    }
     if (spot.open) {
         rect_t r = spot_rect();
         if (!rect_contains(r, cur_x, cur_y)) { close_spotlight(); return; }
@@ -2127,9 +2515,10 @@ static void left_down(void) {
     if (di >= 0) {
         if (di == DOCK_TRASH) {
             char tp[96];
-            snprintf(tp, sizeof tp, "%s/.cop", in_session ? session.home : "/home/lumanov");
+            snprintf(tp, sizeof tp, "%s/.cop", session.home);
             spawn_app(apps[APP_FILES].path, apps[APP_FILES].proc, tp);
-        } else launch(di);
+        } else if (dock_apps[di] == DOCK_DRAWER) open_drawer();
+        else launch(dock_apps[di]);
         return;
     }
 
@@ -2190,6 +2579,7 @@ static void left_down(void) {
 }
 
 static void right_down(void) {
+    if (drawer.open) { close_drawer(); return; }
     if (spot.open) { close_spotlight(); return; }
     int wi = window_at(cur_x, cur_y, false);
     if (wi >= 0) {
@@ -2219,6 +2609,8 @@ static void handle_mouse(int dx, int dy, int dz, int buttons) {
 
     if (state == ST_LOGIN) {
         add_dirty(cursor_rect());
+        int lh = login_hit(cur_x, cur_y);
+        if (lh != login_hover) { login_hover = lh; dirty_all(); }
         if (down && !was) login_click();
         return;
     }
@@ -2280,6 +2672,14 @@ static void handle_mouse(int dx, int dy, int dz, int buttons) {
                 if (i != menu.which && rect_contains(mb_rect[i], cur_x, cur_y)) menu_open(i, mb_rect[i].x, MENU_H);
     }
 
+    if (drawer.open) {
+        int dh2 = drawer_hit(cur_x, cur_y);
+        if (dh2 != drawer.hover) { drawer.hover = dh2; dirty_all(); }
+        add_dirty(cursor_rect());
+        if (down && !was) left_down();
+        if (rdown && !rwas) right_down();
+        return;
+    }
     int h = spot.open || menu.which != M_NONE ? -1 : dock_hit(cur_x, cur_y);
     if (h != dock_hover) { dock_hover = h; add_dirty(dock_area()); }
     if (dock_mag && (dx || dy) && in_dock_band(cur_x, cur_y)) add_dirty(dock_area());
@@ -2351,30 +2751,40 @@ static uint64_t login_shown;
 static void handle_key(uint32_t key, uint32_t ch, uint32_t mods) {
     if (state == ST_LOGIN && ticks() - login_shown < (uint64_t)HZ / 2) return;  /* acilis menusunden kalan tus */
     if (state == ST_LOGIN) {
-        size_t l = strlen(login_pw);
-        if (!in_session && nusers > 1 && (key == KEY_LEFT || key == KEY_RIGHT)) {
-            sel_user = (sel_user + (key == KEY_RIGHT ? 1 : nusers - 1)) % nusers;
-            login_pw[0] = '\0';
-            l = 0;
-            refresh_login_pw();
+        int n = login_cards();
+        if (!in_session && n > 1 && (key == KEY_LEFT || key == KEY_RIGHT) &&
+            !(login_other() && login_field == 1 && login_name[0])) {
+            login_select((sel_user + (key == KEY_RIGHT ? 1 : n - 1)) % n);
+            return;
         }
-        if (key == KEY_ENTER) login_try();
-        else if (key == KEY_BACKSPACE && l) {
-            do l--; while (l && (login_pw[l] & 0xC0) == 0x80);
-            login_pw[l] = '\0';
-        } else if (key == KEY_CHAR && l + 4 < sizeof login_pw) {
-            l += (size_t)utf8_encode(ch, login_pw + l);
-            login_pw[l] = '\0';
+        if (key == KEY_TAB && login_other()) { login_field ^= 1; dirty_all(); return; }
+        char *buf = login_other() && login_field == 1 ? login_name : login_pw;
+        size_t cap = buf == login_name ? sizeof login_name : sizeof login_pw;
+        size_t l = strlen(buf);
+        if (key == KEY_ENTER) {
+            if (buf == login_name) { login_field = 0; dirty_all(); return; }
+            login_try();
+            return;
         }
-        login_msg[0] = key == KEY_ENTER ? login_msg[0] : '\0';
+        if (key == KEY_ESC) { buf[0] = '\0'; login_msg[0] = '\0'; dirty_all(); return; }
+        if (key == KEY_BACKSPACE && l) {
+            do l--; while (l && (buf[l] & 0xC0) == 0x80);
+            buf[l] = '\0';
+        } else if (key == KEY_CHAR && l + 4 < cap && (buf != login_name || (ch > ' ' && ch < 127 && ch != ':'))) {
+            l += (size_t)utf8_encode(ch, buf + l);
+            buf[l] = '\0';
+        }
+        login_msg[0] = '\0';
         dirty_all();
         return;
     }
     if (state != ST_DESKTOP) return;
+    if (drawer.open) { drawer_key(key, ch); return; }
     if (spot.open) { spot_key(key, ch); return; }
     if (mods & MOD_ALT) {                       /* genel kisayollar */
         if (key == KEY_TAB) { next_window(); return; }
         if (key == KEY_CHAR && ch == ' ') { open_spotlight(); return; }
+        if (key == KEY_CHAR && (ch == 'a' || ch == 'A')) { open_drawer(); return; }
         if (key == KEY_CHAR && (ch == 'q' || ch == 'Q')) { if (focused >= 0) close_request(focused); return; }
         if (key == KEY_CHAR && (ch == 'm' || ch == 'M')) { if (focused >= 0) minimize_win(focused); return; }
     }
@@ -2556,6 +2966,50 @@ static bool is_admin(int uid) {
     return user_by_uid(uid, &u) == 0 && u.admin;
 }
 
+/* standart kullanicinin uygulamasina, bir yoneticinin parolasiyla verilen gecici yetki
+ * (polkit benzeri): surec basina, 5 dakika */
+#define AUTH_N 8
+#define AUTH_MS (5 * 60 * 1000)
+static struct { int pid; uint64_t until; } auths[AUTH_N];
+static uint64_t auth_fail_until;
+
+static bool msg_admin(const struct lum_msg *m) {
+    if (is_admin(m->uid)) return true;
+    uint64_t now = uptime_ms();
+    for (int i = 0; i < AUTH_N; i++) if (auths[i].pid == m->sender && auths[i].until > now) return true;
+    return false;
+}
+
+static long auth_grant(const struct lum_msg *m, const char *spec) {
+    uint64_t now = uptime_ms();
+    if (now < auth_fail_until) return -E_AGAIN;                 /* kaba kuvvete karsi bekleme */
+    char b[128];
+    strlcpy(b, spec, sizeof b);
+    char *pw = strchr(b, ':');
+    if (!pw) return -E_INVAL;
+    *pw++ = '\0';
+    struct user u;
+    bool ok = user_by_name(b, &u) == 0 && u.admin && !user_locked(b) && user_check_password(b, pw);
+    memset(b, 0, sizeof b);
+    if (!ok) { auth_fail_until = now + 2000; return -E_PERM; }
+    int slot = 0;
+    for (int i = 0; i < AUTH_N; i++) {
+        if (auths[i].pid == m->sender || auths[i].until < now) { slot = i; break; }
+        if (auths[i].until < auths[slot].until) slot = i;
+    }
+    auths[slot].pid = m->sender;
+    auths[slot].until = now + AUTH_MS;
+    printf("[ws] yonetici yetkisi verildi: pid %d (%s onayladi)\n", m->sender, u.name);
+    return 0;
+}
+
+static int admin_count(void) {
+    struct user all[16];
+    int n = user_list(all, 16), c = 0;
+    for (int i = 0; i < n; i++) if (all[i].admin) c++;
+    return c;
+}
+
 static bool setup_display(void);
 
 static void theme_broadcast(void) {
@@ -2571,34 +3025,28 @@ static long user_add(const char *spec) {
     f[n++] = b;
     for (char *p = b; *p && n < 4; p++) if (*p == ':') { *p = '\0'; f[n++] = p + 1; }
     if (n < 4 || !f[0][0]) return -E_INVAL;
-    for (char *p = f[0]; *p; p++) if (!((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9'))) return -E_INVAL;
+    char name[32];
+    strlcpy(name, f[0], sizeof name);
+    int uid = user_create(f[0], f[1], f[2], atoi(f[3]) ? 1 : 0);
+    memset(b, 0, sizeof b);                     /* parola bellekte kalmasin */
+    if (uid < 0) return uid;
     struct user u;
-    if (user_by_name(f[0], &u) == 0) return -E_EXIST;
-    struct user all[16];
-    int cnt = user_list(all, 16), uid = 1000;
-    for (int i = 0; i < cnt; i++) if (all[i].uid >= uid) uid = all[i].uid + 1;
-    char home[64], line[160];
-    snprintf(home, sizeof home, "/home/%s", f[0]);
-    snprintf(line, sizeof line, "%s:%d:%s:%s:%d\n", f[0], uid, home, f[1][0] ? f[1] : f[0], atoi(f[3]) ? 1 : 0);
-    int fd = open("/etc/kullanicilar", O_WRONLY | O_APPEND);
-    if (fd < 0) return fd;
-    write(fd, line, strlen(line));
-    close(fd);
-    user_set_password(f[0], f[2]);
+    if (user_by_name(name, &u) < 0) return -E_IO;
     /* ev dizini ve standart klasorler, sahibi yeni kullanici */
-    static const char *sub[] = {"", "/Belgeler", "/Resimler", "/Videolar", "/.cop"};
+    static const char *sub[] = {"", "/Belgeler", "/Resimler", "/Videolar", "/Masaüstü", "/İndirilenler", "/.cop"};
     for (unsigned i = 0; i < ARRAY_SIZE(sub); i++) {
         char p[96];
-        snprintf(p, sizeof p, "%s%s", home, sub[i]);
+        snprintf(p, sizeof p, "%s%s", u.home, sub[i]);
         mkdir(p);
-        chown(p, uid);
+        lx_chown_gid(p, uid, u.gid);
         chmod(p, i == 0 ? 0700 : 0755);
     }
     char p[96];
-    snprintf(p, sizeof p, "%s/.ayarlar", home);
-    fd = open(p, O_WRONLY | O_CREAT | O_TRUNC);
-    if (fd >= 0) { write(fd, "duvarkagidi=1\n", 14); close(fd); chown(p, uid); }
+    snprintf(p, sizeof p, "%s/.ayarlar", u.home);
+    int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC);
+    if (fd >= 0) { write(fd, "duvarkagidi=1\n", 14); close(fd); lx_chown_gid(p, uid, u.gid); chmod(p, 0600); }
     reload_users();
+    printf("[ws] kullanici eklendi: %s (uid %d%s)\n", u.name, uid, u.admin ? ", yonetici" : "");
     return uid;
 }
 
@@ -2619,29 +3067,12 @@ static int rm_tree(const char *path) {
 static long user_del(const char *name) {
     struct user u;
     if (user_by_name(name, &u) < 0) return -E_NOENT;
+    if (u.uid < 1000) return -E_PERM;
     if (in_session && u.uid == session.uid) return -E_BUSY;
-    char buf[2048], out[2048];
-    int fd = open("/etc/kullanicilar", O_RDONLY);
-    if (fd < 0) return fd;
-    long n = read(fd, buf, sizeof buf - 1);
-    close(fd);
-    buf[n > 0 ? n : 0] = '\0';
-    int o = 0;
-    char key[40];
-    snprintf(key, sizeof key, "%s:", name);
-    for (char *l = buf; *l;) {
-        char *e = strchr(l, '\n');
-        if (e) *e = '\0';
-        if (*l && strncmp(l, key, strlen(key))) o += snprintf(out + o, sizeof out - (size_t)o, "%s\n", l);
-        if (!e) break;
-        l = e + 1;
-    }
-    fd = open("/etc/kullanicilar", O_WRONLY | O_TRUNC);
-    if (fd < 0) return fd;
-    write(fd, out, (size_t)o);
-    close(fd);
-    user_set_password(name, "");
-    rm_tree(u.home);
+    if (u.admin && admin_count() <= 1) return -E_BUSY;          /* son yonetici silinemez */
+    long r = user_remove(name);
+    if (r < 0) return r;
+    if (!strncmp(u.home, "/home/", 6) && u.home[6]) rm_tree(u.home);
     reload_users();
     return 0;
 }
@@ -2652,7 +3083,7 @@ static void handle_ctl(struct lum_msg *m) {
     memset(&r, 0, sizeof r);
     r.op = WS_CTL_R;
     q->str[sizeof q->str - 1] = '\0';
-    bool admin = is_admin(m->uid);
+    bool admin = msg_admin(m);
     switch (q->cmd) {
     case WMCTL_WALLPAPER_GET: r.result = wallpaper_style; break;
     case WMCTL_WALLPAPER_SET: set_wallpaper((int)q->arg); break;
@@ -2704,6 +3135,29 @@ static void handle_ctl(struct lum_msg *m) {
         r.result = user_by_name(q->str, &u) < 0 ? -E_NOENT : !user_check_password(q->str, "");
         break;
     }
+    case WMCTL_USER_ADMIN: {
+        struct user u;
+        if (!admin) { r.result = -E_PERM; break; }
+        if (user_by_name(q->str, &u) < 0 || u.uid < 1000) { r.result = -E_INVAL; break; }
+        if (!q->arg && u.admin && admin_count() <= 1) { r.result = -E_BUSY; break; }   /* son yonetici */
+        r.result = user_set_admin(q->str, (int)q->arg);
+        reload_users();
+        break;
+    }
+    case WMCTL_USER_LOCK:
+        if (!admin) { r.result = -E_PERM; break; }
+        r.result = user_lock(q->str);
+        reload_users();
+        break;
+    case WMCTL_USER_LOCKED:
+        r.result = user_locked(q->str);
+        break;
+    case WMCTL_AUTH:
+        r.result = auth_grant(m, q->str);
+        break;
+    case WMCTL_IS_ADMIN:
+        r.result = admin ? 1 : 0;
+        break;
     case WMCTL_SET_TZ: {
         if (!admin) { r.result = -E_PERM; break; }
         int fd = open("/etc/sistem.conf", O_WRONLY | O_CREAT | O_TRUNC);
@@ -2870,6 +3324,7 @@ static bool setup_display(void) {
     H = fbi.height;
     size_t sz = (size_t)W * H * 4;
     free(backbuf); free(wallpaper); free(animbuf); free(fadebuf);
+    blur_ok = false;
     backbuf = malloc(sz);
     wallpaper = malloc(sz);
     animbuf = malloc(sz);                       /* yoksa animasyonsuz calisir */

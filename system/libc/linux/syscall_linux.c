@@ -109,6 +109,23 @@ void sync(void)                                 { S0(L_sync); }
 long seek(int fd, long off, int whence)         { return S3(L_lseek, fd, off, whence); }
 int  getpid(void)                               { return (int)S0(L_getpid); }
 int  getuid(void)                               { return (int)S0(L_getuid); }
+int  geteuid(void)                              { return (int)S0(107 /* geteuid */); }
+char **lx_environ(void)                         { return environ_; }
+int  lx_execve(const char *p, char *const argv[], char *const envp[]) { return (int)S3(L_execve, p, argv, envp); }
+int  lx_set_ids(int uid, int gid, int ngroups, const int *groups) {
+    long r = S2(L_setgroups, ngroups, groups);
+    if (r >= 0) r = S1(L_setgid, gid);
+    if (r >= 0) r = S1(L_setuid, uid);
+    return (int)r;
+}
+/* uç birimde yankiyi ac/kapat (parola girisi); uç birim degilse -ENOTTY */
+int  lx_echo(int fd, int on) {
+    uint32_t t[16];                                 /* struct termios: iflag oflag cflag lflag ... */
+    long r = S3(L_ioctl, fd, 0x5401 /* TCGETS */, t);
+    if (r < 0) return (int)r;
+    if (on) t[3] |= 0x8; else t[3] &= ~0x8u;        /* ECHO */
+    return (int)S3(L_ioctl, fd, 0x5402 /* TCSETS */, t);
+}
 int  setuid(int uid)                            { return (int)S1(L_setuid, uid); }
 int  chdir(const char *p)                       { return (int)S1(L_chdir, p); }
 int  getcwd(char *buf, size_t len)              { long r = S2(L_getcwd, buf, len); return r < 0 ? (int)r : 0; }
@@ -117,6 +134,7 @@ int  rename(const char *s, const char *d)       { rd_close(); return (int)S2(L_r
 int  mkdir(const char *p)                       { rd_close(); return (int)S2(L_mkdir, p, 0755); }
 int  chmod(const char *p, int mode)             { return (int)S2(L_chmod, p, mode); }
 int  chown(const char *p, int uid)              { return (int)S3(L_chown, p, uid, -1); }
+int  lx_chown_gid(const char *p, int uid, int gid) { return (int)S3(L_chown, p, uid, gid); }
 int  getrandom(void *buf, size_t len)           { return (int)S3(L_getrandom, buf, len, 0); }
 void clear_screen(void)                         { write(1, "\033[H\033[2J", 7); }
 int  kill(int pid)                              { return (int)S2(L_kill, pid, 15); }
@@ -358,18 +376,32 @@ int spawn_io(const char *p, char *const argv[], int flags, const int fds[3]) {
         static char home[96];
         if (flags & SPAWN_AS_UID) {
             int uid = (flags >> 16) & 0xFFFF;
-            /* HOME hedef kullanicinin ev dizini olsun */
+            /* oturum ortami: HOME/USER/LOGNAME hedef kullanicinin; gruplar /etc/group'tan (initgroups) */
+            static char user_e[48], logname_e[48];
             struct user u;
-            if (user_by_uid(uid, &u) == 0) snprintf(home, sizeof home, "HOME=%s", u.home);
-            else snprintf(home, sizeof home, "HOME=/tmp");
+            int gid = uid, gids[32], ng = 0;
+            if (user_by_uid(uid, &u) == 0) {
+                snprintf(home, sizeof home, "HOME=%s", u.home);
+                snprintf(user_e, sizeof user_e, "USER=%s", u.name);
+                snprintf(logname_e, sizeof logname_e, "LOGNAME=%s", u.name);
+                gid = u.gid;
+                ng = user_groups(u.name, gid, gids, 32);
+            } else {
+                snprintf(home, sizeof home, "HOME=/tmp");
+                snprintf(user_e, sizeof user_e, "USER=%d", uid);
+                snprintf(logname_e, sizeof logname_e, "LOGNAME=%d", uid);
+                gids[ng++] = gid;
+            }
             int k = 0;
-            for (char **e = environ_; e && *e && k < 62; e++) if (strncmp(*e, "HOME=", 5)) nenv[k++] = *e;
+            for (char **e = environ_; e && *e && k < 58; e++)
+                if (strncmp(*e, "HOME=", 5) && strncmp(*e, "USER=", 5) && strncmp(*e, "LOGNAME=", 8)) nenv[k++] = *e;
             nenv[k++] = home;
+            nenv[k++] = user_e;
+            nenv[k++] = logname_e;
             nenv[k] = 0;
             envp = nenv;
-            S2(L_setgroups, 0, 0);
-            S1(L_setgid, uid);
-            S1(L_setuid, uid);
+            if (S2(L_setgroups, ng, gids) < 0 || S1(L_setgid, gid) < 0 || S1(L_setuid, uid) < 0)
+                S1(L_exit_group, 126);                  /* kimlik degistirilemedi: root olarak calistirma */
         }
         uint64_t mask = 0;                      /* engellenen sinyaller devralinmasin */
         S4(L_sigprocmask, 2 /* SIG_SETMASK */, &mask, 0, 8);

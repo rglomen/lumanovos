@@ -121,6 +121,11 @@ const void *fb_map_ro(long old_pages)       { long r = sc(SYS_FB, FB_MAP_RO, old
 int  input_inject(const struct lum_input *e) { return (int)sc(SYS_INPUT, INPUT_INJECT, (long)e, 0); }
 int  sysctl(int op, long v)                 { return (int)sc(SYS_SYSCTL, op, v, 0); }
 int  getuid(void)                           { return (int)sc(SYS_GETUID, 0, 0, 0); }
+int  geteuid(void)                          { return getuid(); }
+char **lx_environ(void)                     { return 0; }
+int  lx_execve(const char *p, char *const argv[], char *const envp[]) { (void)p; (void)argv; (void)envp; return -E_NOSYS; }
+int  lx_set_ids(int uid, int gid, int ngroups, const int *groups) { (void)gid; (void)ngroups; (void)groups; return setuid(uid); }
+int  lx_echo(int fd, int on) { (void)fd; (void)on; return -E_NOSYS; }
 int  setuid(int uid)                        { return (int)sc(SYS_SETUID, uid, 0, 0); }
 int  chmod(const char *p, int mode)         { return (int)sc(SYS_CHMOD, (long)p, mode, 0); }
 int  chown(const char *p, int uid)          { return (int)sc(SYS_CHOWN, (long)p, uid, 0); }
