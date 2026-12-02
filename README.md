@@ -44,7 +44,9 @@ Linux çekirdeğinin üstünde çalışan her şey bizim:
 
 ## Hızlı başlangıç
 
-ISO'lar depoda yok: herkes kendi derler. macOS ya da Linux'ta (Windows'ta **WSL** ile):
+**Hazır ISO:** [Sürümler (Releases)](https://github.com/rglomen/lumanovos/releases/latest) sayfasından `LumanovOS-linux.iso` dosyasını indir.
+
+**Kendin derle:** macOS ya da Linux'ta (Windows'ta **WSL** ile):
 
 ```sh
 git clone https://github.com/rglomen/lumanovos.git
