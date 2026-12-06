@@ -4,7 +4,7 @@
 Kullanim: python3 lnx/hazirla.py [--iso] [ek_dosya_dizini]      (make lnx / make lnx-iso)
 
 Acilis iki asamalidir: initramfs (busybox, lnx/init) acilis ortamini bulur, Debian kok sistemini
-(lumanov.sfs: apt, Brave, VS Code; lnx/kokfs.py) LumanovOS katmaniyla (masaustu, uygulamalar)
+(lumanov.sfs: apt, Brave, VSCodium; lnx/kokfs.py) LumanovOS katmaniyla (masaustu, uygulamalar)
 birlestirip ona gecer (lnx/init2). Kurulu sistemde yazilabilir ust katman veri bolumundedir.
 
 Cekirdek DERLENMEZ: Debian'in hazir cekirdegi (tum suruculer modul olarak) kullanilir.
@@ -511,7 +511,7 @@ def main():
     else:
         print("  UYARI: vgafont.bin uretilemedi")
     droid = os.path.join(ROOT, "rootfs", "usr/share/fonts/droid")
-    if os.path.isdir(droid):                                   # CJK yedek yazi tipi (Brave, VS Code)
+    if os.path.isdir(droid):                                   # CJK yedek yazi tipi (Brave, VSCodium)
         c.tree(droid, K + "usr/local/share/fonts/droid")
     ETC_ATLA = ("kullanicilar", "parolalar", "machine-id", "fonts", "ssl")
     etc = os.path.join(ROOT, "rootfs", "etc")

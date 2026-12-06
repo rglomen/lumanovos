@@ -602,15 +602,15 @@ static bool write_config(void) {
     snprintf(p, sizeof p, "%s/hosgeldin.txt", home);
     clone("/home/lumanov/hosgeldin.txt", p);
     lx_chown_gid(p, 1000, 1000);
-    /* uygulama varsayilanlari (VS Code: sistem pencere cercevesi, telemetri kapali) */
-    static const char *const cfgd[] = {"/.config", "/.config/Code", "/.config/Code/User", 0};
+    /* uygulama varsayilanlari (VSCodium: sistem pencere cercevesi) */
+    static const char *const cfgd[] = {"/.config", "/.config/VSCodium", "/.config/VSCodium/User", 0};
     for (int i = 0; cfgd[i]; i++) {
         snprintf(p, sizeof p, "%s%s", home, cfgd[i]);
         mkdir(p);
         lx_chown_gid(p, 1000, 1000);
     }
-    snprintf(p, sizeof p, "%s/.config/Code/User/settings.json", home);
-    clone("/home/lumanov/.config/Code/User/settings.json", p);
+    snprintf(p, sizeof p, "%s/.config/VSCodium/User/settings.json", home);
+    clone("/home/lumanov/.config/VSCodium/User/settings.json", p);
     lx_chown_gid(p, 1000, 1000);
     snprintf(b, sizeof b, "duvarkagidi=1\nsaat24=%d\nklavye_us=%d\n", clock24, kbd_us);
     snprintf(p, sizeof p, "%s/.ayarlar", home);

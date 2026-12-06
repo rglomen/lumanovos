@@ -7,7 +7,7 @@
 Çekirdek, sürücüler ve paketler Debian'dan gelir: `apt install` ile binlerce uygulama kurulur;<br>
 ekrana çizilen her piksel, pencere sunucusu, X11 sunucusu, uygulamalar ve kurulum bu projede yazıldı.
 
-![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-0.9-blue)
+![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-0.10-blue)
 ![Mimari](https://img.shields.io/badge/mimari-x86__64-orange)
 ![Çekirdek](https://img.shields.io/badge/%C3%A7ekirdek-Linux%206.12-555)
 ![Lisans](https://img.shields.io/badge/lisans-MIT-green)
@@ -25,7 +25,7 @@ LumanovOS, macOS'tan ilham alan, Türkçe öncelikli bir masaüstü işletim sis
 Linux çekirdeğinin üstünde çalışan her şey bizim:
 
 - **Görüntü sunucusu:** kendi pencere sunucumuz (DRM/KMS + evdev) ve Linux uygulamaları için kendi X11 sunucumuz. Xorg, Wayland, GNOME, KDE yok.
-- **Debian 13 tabanı:** `apt`, `dpkg`, glibc. **Brave** ve **Visual Studio Code** hazır gelir; `sudo apt install gimp` ile kurulan uygulama simgesiyle uygulama çekmecesine düşer. Kurulu sistemde kurulanlar kalıcıdır.
+- **Debian 13 tabanı:** `apt`, `dpkg`, glibc. **Brave** ve **VSCodium** (VS Code'un açık kaynak derlemesi) hazır gelir; `sudo apt install gimp` ile kurulan uygulama simgesiyle uygulama çekmecesine düşer. Kurulu sistemde kurulanlar kalıcıdır.
 - **Masaüstü:** Dock, uygulama çekmecesi, bildirimler, widget'lar, animasyonlar, açık/koyu tema, buzlu cam giriş ekranı, açılış ve kapanış animasyonu.
 - **Uygulamalar:** Dosyalar, Sistem Ayarları, Terminal (bash, gerçek uç birim), Not Defteri, Resimler, Videolar, Sistem İzleyici, Hesap Makinesi.
 - **Sistem:** kendi C kütüphanemiz, kurulum sihirbazı (dil, bölge, disk, kullanıcı), standart Linux kullanıcı modeli (`sudo`, root ayrı), Wi-Fi, ses, ağ.
@@ -35,9 +35,9 @@ Linux çekirdeğinin üstünde çalışan her şey bizim:
 
 ## Ekran görüntüleri
 
-| Brave (bizim X11 sunucumuzda) | Visual Studio Code |
+| Brave (bizim X11 sunucumuzda) | VSCodium |
 |---|---|
-| <img src="docs/ekran/brave.png" width="420"> | <img src="docs/ekran/vscode.png" width="420"> |
+| <img src="docs/ekran/brave.png" width="420"> | <img src="docs/ekran/vscodium.png" width="420"> |
 | **Uygulama çekmecesi (apt ile kurulan Mousepad dahil)** | **Terminal: sudo apt** |
 | <img src="docs/ekran/cekmece.png" width="420"> | <img src="docs/ekran/terminal-apt.png" width="420"> |
 | **Wi-Fi (Sistem Ayarları)** | **Kurulum sihirbazı** |
@@ -58,12 +58,12 @@ make run-lnx-iso # QEMU'da aç
 ```
 
 İlk `make lnx-iso` Debian çekirdeğini, donanım yazılımlarını ve [`tools/debian-paketler.txt`](tools/debian-paketler.txt) kilit dosyasındaki
-285 paketi (~580 MB, Brave ve VS Code dahil, her biri SHA-256 ile doğrulanır) indirir. Paketler senin bilgisayarında çalıştırılmaz:
+285 paketi (~580 MB, Brave ve VSCodium dahil, her biri SHA-256 ile doğrulanır) indirir. Paketler senin bilgisayarında çalıştırılmaz:
 QEMU'da birkaç dakikalık bir sanal makine açılır, `dpkg` ile kurar ve sonucu `lumanov.sfs` olarak yazar ([lnx/kokfs.py](lnx/kokfs.py)).
 Paket listesini güncellemek için: `python3 lnx/debian.py cozumle`.
 Gerekenler: `python3`, `make`, **QEMU** (derleme için de), denemek için QEMU ya da **VirtualBox**.
 
-**VirtualBox:** Yeni sanal makine → Tür *Linux*, Sürüm *Other Linux (64-bit)*, en az 3 GB RAM (Brave / VS Code için 4 GB), en az 8 GB disk, ekran kartı **VMSVGA**.
+**VirtualBox:** Yeni sanal makine → Tür *Linux*, Sürüm *Other Linux (64-bit)*, en az 3 GB RAM (Brave / VSCodium için 4 GB), en az 8 GB disk, ekran kartı **VMSVGA**.
 ISO'yu optik sürücüye tak ve başlat (BIOS ve UEFI ikisi de çalışır). Giriş ekranında **Enter**: kullanıcı `lumanov`, parola yok.
 Açılan **LumanovOS Kurulum** sihirbazıyla diske kurabilirsin; kurulumdan sonra ISO'yu çıkarıp yeniden başlat.
 
@@ -81,12 +81,12 @@ Açılan **LumanovOS Kurulum** sihirbazıyla diske kurabilirsin; kurulumdan sonr
 
 - ✅ BIOS + UEFI açılış (Limine), USB'ye yazılabilir melez ISO, VirtualBox / QEMU / VMware
 - ✅ Kurulum sihirbazı: dil, saat dilimi, klavye, sistem bölümü ve takas alanı, kullanıcı, otomatik giriş
-- ✅ Debian 13 + `apt`: Brave, VS Code hazır; kurulan uygulamalar çekmeceye simgesiyle gelir, kurulu sistemde kalıcıdır (ext4 veri bölümünde overlay üst katmanı)
+- ✅ Debian 13 + `apt`: Brave, VSCodium hazır; kurulan uygulamalar çekmeceye simgesiyle gelir, kurulu sistemde kalıcıdır (ext4 veri bölümünde overlay üst katmanı)
 - ✅ Linux kullanıcı modeli: `/etc/passwd`, `/etc/shadow` (SHA-512), `sudo` grubu, root varsayılan kapalı
 - ✅ Ekran: monitörün gerçek çözünürlükleri, anında geçiş (DRM/KMS)
 - ✅ Ağ: kablolu (DHCP, DNS, NTP), **Wi-Fi** (WPA2/WPA3, `wpa_supplicant`), VNC ekran paylaşımı
 - ✅ Ses (ALSA), USB klavye/fare/bellek, SATA/NVMe, Debian donanım yazılımları
-- ✅ GTK ve Electron/Chromium uygulamaları kendi X11 sunucumuzda (Brave, VS Code, Mousepad denendi)
+- ✅ GTK ve Electron/Chromium uygulamaları kendi X11 sunucumuzda (Brave, VSCodium, Mousepad denendi)
 - ✅ Türkçe ve İngilizce arayüz, eklenebilir dil sistemi
 
 ## İlk uygulamanı yaz (5 dakika)
@@ -163,7 +163,7 @@ Sorun mu buldun? **Issues** sekmesinden yaz. Hangi bilgisayarda/sanal makinede n
 ## Lisans
 
 LumanovOS kaynak kodu **[MIT lisansı](LICENSE)** ile dağıtılır: kullan, değiştir, paylaş.
-Derlemede indirilen Debian paketleri, Brave (MPL-2.0) ve Visual Studio Code (Microsoft lisansı) kendi lisanslarıyla gelir; Debian paketlerinin kaynak kodu [sources.debian.org](https://sources.debian.org)'dadır. Lumanov Kernel derlemesinde `make linux` ile indirilen Firefox ve yazı tipleri de kendi lisanslarıyla gelir (yazı tipleri: `rootfs/usr/share/fonts/LISANS.txt`).
+Derlemede indirilen Debian paketleri, Brave (MPL-2.0) ve VSCodium (MIT) kendi lisanslarıyla gelir; Microsoft'un VS Code derlemesi lisansı gereği ISO'ya konmaz, isteyen `apt` ile kurabilir; Debian paketlerinin kaynak kodu [sources.debian.org](https://sources.debian.org)'dadır. Lumanov Kernel derlemesinde `make linux` ile indirilen Firefox ve yazı tipleri de kendi lisanslarıyla gelir (yazı tipleri: `rootfs/usr/share/fonts/LISANS.txt`).
 
 <div align="center">
 

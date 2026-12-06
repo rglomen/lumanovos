@@ -18,7 +18,7 @@ ZIG   ?= $(firstword $(wildcard $(ROOT)/tools/zig/ziglang/zig) zig)
 NASM  ?= $(firstword $(wildcard $(ROOT)/tools/bin/nasm) nasm)
 QEMU  ?= $(firstword $(wildcard /opt/local/bin/qemu-system-x86_64) qemu-system-x86_64)
 QEMU_IMG ?= $(firstword $(wildcard /opt/local/bin/qemu-img) qemu-img)
-VERSION := 0.9
+VERSION  := 0.10
 export ZIG_GLOBAL_CACHE_DIR := $(ROOT)/tools/.zig-cache
 export ZIG_LOCAL_CACHE_DIR  := $(ROOT)/tools/.zig-cache
 
@@ -273,7 +273,7 @@ lnx: $(LNX_BINS) rootfs/etc/sistem.luf lnx/hazirla.py lnx/init
 	@python3 -I lnx/hazirla.py $(BUILD)/lnx/ek
 
 # BIOS + UEFI melez ISO (CD, USB bellek, VirtualBox): Limine + Debian cekirdegi + Debian kok sistemi
-# (apt, Brave, VS Code; paketler tools/debian-paketler.txt kilidiyle indirilir, QEMU'da kurulur: lnx/kokfs.py)
+# (apt, Brave, VSCodium; paketler tools/debian-paketler.txt kilidiyle indirilir, QEMU'da kurulur: lnx/kokfs.py)
 lnx-iso: $(LNX_BINS) rootfs/etc/sistem.luf lnx/hazirla.py lnx/init lnx/init2 lnx/iso.py lnx/limine.py lnx/kokfs.py lnx/debian.py
 	@python3 -I lnx/hazirla.py --iso $(BUILD)/lnx/ek
 run-lnx-iso:

@@ -109,7 +109,7 @@ enum { RAW_MOUSE = 1, RAW_KEY };
 
 /* ------------------------------------------------------------ uygulamalar */
 /* Yerlesik uygulamalarimiz + kurulu Linux uygulamalari (/usr/share/applications altindaki .desktop dosyalari:
- * apt ile kurulanlar, Brave, VS Code...). Harici uygulamalarin simgesi PNG/SVG'den yuklenir. */
+ * apt ile kurulanlar, Brave, VSCodium...). Harici uygulamalarin simgesi PNG/SVG'den yuklenir. */
 struct app {
     const char *label, *proc, *path;
     int icon;
@@ -147,7 +147,7 @@ static int app_n = APP_BUILTIN
 #define DOCK_APPS 10                /* cekmece + 9 uygulama + ayirici + cop kutusu */
 #define DOCK_DRAWER (-1)
 /* dock yuvalari: apps[] indeksi; DOCK_DRAWER = uygulama cekmecesi (tum uygulamalar).
- * 2 ve 3: tarayici ve kod duzenleyici (Brave, VS Code; kurulu degilse yerlesikler) */
+ * 2 ve 3: tarayici ve kod duzenleyici (Brave, VSCodium; kurulu degilse yerlesikler) */
 static int dock_apps[DOCK_APPS] = {DOCK_DRAWER, APP_FILES, APP_CALC, APP_CALC, APP_TERMINAL, APP_NOTES,
                                    APP_PHOTOS, APP_VIDEO, APP_MONITOR, APP_SETTINGS};
 #define DOCK_N (DOCK_APPS + 1)
@@ -578,7 +578,7 @@ static void start_x11(void) {
     x11_pid = spawn(LUM_BIN "xsunucu", argv, SPAWN_DETACH | SPAWN_AS_UID | session.uid << 16);
     sess_add(x11_pid);
 #ifdef LUM_LINUX
-    /* oturum D-Bus'i (Brave, VS Code, GTK uygulamalari): /run/user/<uid>/bus */
+    /* oturum D-Bus'i (Brave, VSCodium, GTK uygulamalari): /run/user/<uid>/bus */
     if (stat("/usr/bin/dbus-daemon", &st) == 0) {
         char addr[64];
         snprintf(addr, sizeof addr, "--address=unix:path=/run/user/%d/bus", session.uid);
@@ -626,7 +626,7 @@ static int app_find(const char *id) {
 
 static void dock_setup(void) {
     static const char *const browsers[] = {"brave-browser", "com.brave.Browser", "firefox-esr", "firefox", "chromium", 0};
-    static const char *const editors[] = {"com.microsoft.VSCode", "code", "codium", "org.gnome.TextEditor", 0};
+    static const char *const editors[] = {"com.visualstudio.CodeOSS", "codium", "com.vscodium.codium", "com.microsoft.VSCode", "code", "org.gnome.TextEditor", 0};
     int b = -1, e = -1;
     for (int i = 0; b < 0 && browsers[i]; i++) b = app_find(browsers[i]);
     for (int i = 0; e < 0 && editors[i]; i++) e = app_find(editors[i]);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LumanovOS kok dosya sistemi (build/lnx/lumanov.sfs): Debian 13 + apt + Brave + VS Code.
+"""LumanovOS kok dosya sistemi (build/lnx/lumanov.sfs): Debian 13 + apt + Brave + VSCodium.
 
 Paketler (lnx/debian.py, kilit dosyasi tools/debian-paketler.txt) bu bilgisayarda calistirilmaz:
 Debian cekirdegiyle QEMU'da kisa omurlu bir derleme sanal makinesi acilir; o makine paketleri

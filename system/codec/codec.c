@@ -265,12 +265,15 @@ static uint32_t *decode_png(const uint8_t *d, size_t sz, struct image_info *inf)
         pos += 12 + clen;
     }
 
-    if (w <= 0 || h <= 0 || (int64_t)w * h > MAX_IMG_PIX || bit_depth != 8 || interlace != 0 || !zbuf) {
+    if (w <= 0 || h <= 0 || (int64_t)w * h > MAX_IMG_PIX || (bit_depth != 8 && !(bit_depth == 16 && col_type != 3)) || interlace != 0 || !zbuf) {
         free(zbuf);
         return 0;
     }
     int bpp = col_type == 0 ? 1 : col_type == 2 ? 3 : col_type == 3 ? 1 : col_type == 4 ? 2 : col_type == 6 ? 4 : 0;
     if (!bpp) { free(zbuf); return 0; }
+    int wide = bit_depth == 16;                 /* 16 bit/kanal: suzgec 2 kat bayt uzerinde, ust bayt kullanilir */
+    int nch = bpp;
+    if (wide) bpp *= 2;
 
     size_t stride = (size_t)w * bpp;
     size_t need = (stride + 1) * (size_t)h;
@@ -282,8 +285,8 @@ static uint32_t *decode_png(const uint8_t *d, size_t sz, struct image_info *inf)
     uint32_t *px = malloc((size_t)w * h * 4);
     if (!px) { free(raw); return 0; }
 
-    uint8_t *prev = calloc(1, stride), *cur = malloc(stride);
-    if (!prev || !cur) { free(prev); free(cur); free(px); free(raw); return 0; }
+    uint8_t *prev = calloc(1, stride), *cur = malloc(stride), *c8 = wide ? malloc((size_t)w * nch) : 0;
+    if (!prev || !cur || (wide && !c8)) { free(prev); free(cur); free(c8); free(px); free(raw); return 0; }
 
     for (int y = 0; y < h; y++) {
         const uint8_t *src = raw + (size_t)y * (stride + 1);
@@ -302,41 +305,43 @@ static uint32_t *decode_png(const uint8_t *d, size_t sz, struct image_info *inf)
             default: cur[i] = s[i]; break;
             }
         }
+        const uint8_t *pr = cur;
+        if (wide) { for (size_t i = 0; i < (size_t)w * nch; i++) c8[i] = cur[i * 2]; pr = c8; }
         uint32_t *dst = px + (size_t)y * w;
         const uint32_t checker_a = RGB(238, 238, 242), checker_b = RGB(210, 210, 216);
         for (int x = 0; x < w; x++) {
             uint32_t bg = matte_on ? matte_col : ((x >> 3) ^ (y >> 3)) & 1 ? checker_b : checker_a;
             if (keep_alpha) {
                 uint32_t a = 255, c;
-                if (col_type == 2) c = RGB(cur[x * 3], cur[x * 3 + 1], cur[x * 3 + 2]);
-                else if (col_type == 6) { c = RGB(cur[x * 4], cur[x * 4 + 1], cur[x * 4 + 2]); a = cur[x * 4 + 3]; }
-                else if (col_type == 3) { c = pal[cur[x]]; a = pal_a[cur[x]]; }
-                else if (col_type == 0) c = RGB(cur[x], cur[x], cur[x]);
-                else { c = RGB(cur[x * 2], cur[x * 2], cur[x * 2]); a = cur[x * 2 + 1]; }
+                if (col_type == 2) c = RGB(pr[x * 3], pr[x * 3 + 1], pr[x * 3 + 2]);
+                else if (col_type == 6) { c = RGB(pr[x * 4], pr[x * 4 + 1], pr[x * 4 + 2]); a = pr[x * 4 + 3]; }
+                else if (col_type == 3) { c = pal[pr[x]]; a = pal_a[pr[x]]; }
+                else if (col_type == 0) c = RGB(pr[x], pr[x], pr[x]);
+                else { c = RGB(pr[x * 2], pr[x * 2], pr[x * 2]); a = pr[x * 2 + 1]; }
                 dst[x] = (c & 0xFFFFFFu) | a << 24;
                 continue;
             }
             if (col_type == 2) {
-                dst[x] = RGB(cur[x * 3], cur[x * 3 + 1], cur[x * 3 + 2]);
+                dst[x] = RGB(pr[x * 3], pr[x * 3 + 1], pr[x * 3 + 2]);
             } else if (col_type == 6) {
-                uint32_t fg = RGB(cur[x * 4], cur[x * 4 + 1], cur[x * 4 + 2]);
-                uint8_t alpha = cur[x * 4 + 3];
+                uint32_t fg = RGB(pr[x * 4], pr[x * 4 + 1], pr[x * 4 + 2]);
+                uint8_t alpha = pr[x * 4 + 3];
                 dst[x] = alpha == 255 ? fg : gfx_mix(bg, fg, alpha);
             } else if (col_type == 3) {
-                uint8_t idx = cur[x];
+                uint8_t idx = pr[x];
                 dst[x] = pal_a[idx] == 255 ? pal[idx] : gfx_mix(bg, pal[idx], pal_a[idx]);
             } else if (col_type == 0) {
-                uint8_t g = cur[x];
+                uint8_t g = pr[x];
                 dst[x] = RGB(g, g, g);
             } else {
-                uint8_t g = cur[x * 2], al = cur[x * 2 + 1];
+                uint8_t g = pr[x * 2], al = pr[x * 2 + 1];
                 dst[x] = gfx_mix(bg, RGB(g, g, g), al);
             }
         }
         memcpy(prev, cur, stride);
     }
 
-    free(prev); free(cur); free(raw);
+    free(prev); free(cur); free(c8); free(raw);
     if (inf) {
         inf->format = IMG_PNG; inf->width = w; inf->height = h;
         inf->channels = bpp; inf->format_name = "PNG";

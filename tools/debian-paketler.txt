@@ -13,7 +13,7 @@ brave-browser 1.100.62 159836796 e27933119cbdea1effe55b03177bb83909a414a9776144b
 brave-keyring 1.20 8180 9ea8725ad4241e4d30bc31b0d5213c7ce24b1dcd5247875b2de1bcba8c4e9b00 https://brave-browser-apt-release.s3.brave.com/pool/main/b/brave-keyring/brave-keyring_1.20-1.deb
 bsdutils 1:2.41.5-0+deb13u1 110208 d935a5102752a1108bdf1e815c89a84ac88d1949bf049a784178f946a09b14da https://deb.debian.org/debian/pool/main/u/util-linux/bsdutils_2.41.5-0+deb13u1_amd64.deb temel
 ca-certificates 20250419+deb13u1 160720 c10585ac22c7f617a73d394eea29ba71d0356f350ae973b19043d1b017f80f54 https://deb.debian.org/debian/pool/main/c/ca-certificates/ca-certificates_20250419+deb13u1_all.deb
-code 1.149.0-1796167719 287782630 8a0c1d93050d34d35efee5814ac69b55f14ff175f5f05ebfde448850b0f3ad72 https://packages.microsoft.com/repos/code/pool/main/c/code/code_1.149.0-1796167719_amd64.deb
+codium 1.143.17232 152019492 988330df203f4d2dbfb9ee0052a0356a27af7c0a2a7ff606424c531ae4a7b538 https://download.vscodium.com/debs/pool/main/c/codium/codium_1.143.17232_amd64.deb
 coreutils 9.7-3 3023556 1299ab6f9389a288eb2f5f3dd222c26cc777b9a2d5ecb6ee4cbd340cebcdada2 https://deb.debian.org/debian/pool/main/c/coreutils/coreutils_9.7-3_amd64.deb temel
 curl 8.14.1-2+deb13u7 270212 135636bd8b713c582d33e50ec4e36ea55cc3c5da3f12bbeb6b87d2bcbd3a0649 https://deb.debian.org/debian/pool/main/c/curl/curl_8.14.1-2+deb13u7_amd64.deb
 dash 0.5.12-12 98504 a8902cb6d8650134764a25fb80aec8589d858ef71ece1680a62e84816c37bb04 https://deb.debian.org/debian/pool/main/d/dash/dash_0.5.12-12_amd64.deb temel
@@ -286,4 +286,4 @@ xz-utils 5.8.1-1+deb13u2 659760 66b060ef2f09722c947ba019da5e9a63f6bac9d7bf90b323
 zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1 88720 8c27c342230503b73dfde629642c3b352e87b554e06d60cf58772f236a305ceb https://deb.debian.org/debian/pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1+deb13u1_amd64.deb temel
 zstd 1.5.7+dfsg-1+deb13u1 756596 eec2690bbe69b317ae9adda028e87e44b60e11b39aeca44b83e325a765cc4a0a https://deb.debian.org/debian-security/pool/updates/main/libz/libzstd/zstd_1.5.7+dfsg-1+deb13u1_amd64.deb
 @anahtar brave-browser-archive-keyring.gpg 3724 c85e85aa3d1783ffaa649ee8dbbc22af7f87192d304602d37e3018226b394788 https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg
-@anahtar microsoft.asc 975 2fa9c05d591a1582a9aba276272478c262e95ad00acf60eaee1644d93941e3c6 https://packages.microsoft.com/keys/microsoft.asc
+@anahtar vscodium-archive-keyring.asc 3135 dbdfd9af3b83b72a24c89160ce7638418142e2cf4736ab53e5061e10070f13c1 https://gitlab.com/paulcarroty/vscodium-deb-rpm-repo/raw/master/pub.gpg

@@ -1,4 +1,4 @@
-LumanovOS 0.9 Yardım
+LumanovOS 0.10 Yardım
 ====================
 
 Masaüstü ve Pencereler
@@ -27,7 +27,7 @@ Uygulamalar (Debian)
     Kurulan uygulama, simgesiyle Uygulamalar çekmecesinde (Alt+A) görünür.
   • Kurulu sistemde apt ile kurulanlar ve ayarlar kalıcıdır; canlı modda
     (ISO / USB) kapatınca silinir.
-  • Brave ve VS Code güncellemeleri de apt ile gelir: sudo apt upgrade
+  • Brave ve VSCodium güncellemeleri de apt ile gelir: sudo apt upgrade
 
 Dosyalar, Ağ ve Donanım
   • Terminal komutları: lsdev (donanım), ag / ping / http / indir (ağ ve HTTPS),

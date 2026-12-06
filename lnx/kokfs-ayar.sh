@@ -31,7 +31,7 @@ passwd -d lumanov >/dev/null
 # yeni kullanicilar (Ayarlar > Kullanicilar) ayni gruplara girer
 sed -i 's/^#\?EXTRA_GROUPS=.*/EXTRA_GROUPS="audio video plugdev netdev render input users"/; s/^#\?ADD_EXTRA_GROUPS=.*/ADD_EXTRA_GROUPS=1/' /etc/adduser.conf
 
-# apt: Debian + guvenlik guncellemeleri + Brave + VS Code
+# apt: Debian + guvenlik guncellemeleri + Brave + VSCodium
 rm -f /etc/apt/sources.list
 cat > /etc/apt/sources.list.d/debian.sources <<'E'
 Types: deb
@@ -47,9 +47,9 @@ Components: main contrib non-free non-free-firmware
 Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
 E
 install -m 644 /anahtar/brave-browser-archive-keyring.gpg /usr/share/keyrings/brave-browser-archive-keyring.gpg
-install -m 644 /anahtar/microsoft.asc /usr/share/keyrings/microsoft.asc
+install -m 644 /anahtar/vscodium-archive-keyring.asc /usr/share/keyrings/vscodium-archive-keyring.asc
 rm -rf /anahtar
-rm -f /etc/apt/sources.list.d/brave-browser-*.list /etc/apt/sources.list.d/vscode.list
+rm -f /etc/apt/sources.list.d/brave-browser-*.list /etc/apt/sources.list.d/vscodium.list
 cat > /etc/apt/sources.list.d/brave-browser-release.sources <<'E'
 Types: deb
 URIs: https://brave-browser-apt-release.s3.brave.com
@@ -58,13 +58,13 @@ Components: main
 Architectures: amd64
 Signed-By: /usr/share/keyrings/brave-browser-archive-keyring.gpg
 E
-cat > /etc/apt/sources.list.d/vscode.sources <<'E'
+cat > /etc/apt/sources.list.d/vscodium.sources <<'E'
 Types: deb
-URIs: https://packages.microsoft.com/repos/code
-Suites: stable
+URIs: https://download.vscodium.com/debs
+Suites: vscodium
 Components: main
 Architectures: amd64
-Signed-By: /usr/share/keyrings/microsoft.asc
+Signed-By: /usr/share/keyrings/vscodium-archive-keyring.asc
 E
 
 # Brave: yonetilen ayarlar (ilk acilista karsilama yok, Turkce)

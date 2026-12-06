@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LumanovOS kok dosya sistemi: Debian 13 (trixie) kullanici alani + apt + Brave + VS Code.
+"""LumanovOS kok dosya sistemi: Debian 13 (trixie) kullanici alani + apt + Brave + VSCodium.
 
 Kullanim:
   python3 lnx/debian.py cozumle   paket listelerinden bagimliliklari cozer, surumleri ve SHA-256
@@ -26,19 +26,19 @@ KILIT = os.path.join(ROOT, "tools", "debian-paketler.txt")
 DEBIAN = "https://deb.debian.org/debian/"
 GUVENLIK = "https://deb.debian.org/debian-security/"
 BRAVE = "https://brave-browser-apt-release.s3.brave.com/"
-VSCODE = "https://packages.microsoft.com/repos/code/"
+VSCODIUM = "https://download.vscodium.com/debs/"     # VS Code'un acik kaynak (MIT) derlemesi: dagitilabilir
 # (kaynak adi, depo koku, Packages dosyasi). Ayni paket birden fazla yerde varsa en yuksek surum secilir.
 KAYNAKLAR = [
     ("debian", DEBIAN, "dists/trixie/main/binary-amd64/Packages.xz"),
     ("debian", DEBIAN, "dists/trixie-updates/main/binary-amd64/Packages.xz"),
     ("guvenlik", GUVENLIK, "dists/trixie-security/main/binary-amd64/Packages.xz"),
     ("brave", BRAVE, "dists/stable/main/binary-amd64/Packages"),
-    ("vscode", VSCODE, "dists/stable/main/binary-amd64/Packages.gz"),
+    ("vscodium", VSCODIUM, "dists/vscodium/main/binary-amd64/Packages"),
 ]
 # apt anahtarlari (kurulu sistemde apt update icin); SHA-256 kilit dosyasinda
 ANAHTARLAR = [
     ("brave-browser-archive-keyring.gpg", BRAVE + "brave-browser-archive-keyring.gpg"),
-    ("microsoft.asc", "https://packages.microsoft.com/keys/microsoft.asc"),
+    ("vscodium-archive-keyring.asc", "https://gitlab.com/paulcarroty/vscodium-deb-rpm-repo/raw/master/pub.gpg"),
 ]
 
 # Priority: required paketlerin ustune kurulanlar (onerilenler kurulmaz; kullanici apt ile istedigini kurar)
@@ -50,7 +50,7 @@ PAKETLER = """
     dbus dbus-x11 xdg-utils desktop-file-utils shared-mime-info hicolor-icon-theme adwaita-icon-theme
     fontconfig fonts-dejavu-core fonts-liberation fonts-noto-core fonts-noto-color-emoji
     libgtk-3-0t64 libnotify4 libsecret-1-0 libxss1 libasound2t64 libu2f-udev
-    brave-browser code
+    brave-browser codium
 """.split()
 # hic kurulmayacaklar (alternatif bagimliliklarda digeri secilir)
 YASAK = {"systemd", "systemd-sysv", "init", "sysvinit-core", "runit-init", "libpam-systemd", "ifupdown"}
@@ -194,7 +194,7 @@ def cozumle():
                 ekle(sec, ad)
 
     temel = sorted(a for a, p in pk.items() if p.get("Priority") == "required" and p["_kaynak"] != "brave"
-                   and p["_kaynak"] != "vscode")
+                   and p["_kaynak"] != "vscodium")
     for a in temel:
         ekle(a, "required")
     temel_kume = set(secili)            # zorunlu paketler + bagimliliklari: dpkg'den once acilir
@@ -243,7 +243,13 @@ def indir():
     for i, p in enumerate(eksik):
         hedef = os.path.join(DEBS, p["dosya"])
         try:
-            data = fetch(p["url"])
+            try:
+                data = fetch(p["url"])
+            except Exception:
+                # VSCodium deposu yalnizca son surumu tutar: eski surum GitHub surumlerinde durur
+                if not p["url"].startswith(VSCODIUM):
+                    raise
+                data = fetch("https://github.com/VSCodium/vscodium/releases/download/%s/%s" % (p["surum"], p["dosya"]))
         except Exception as e:
             raise SystemExit("indirilemedi: %s (%s): %s\n  depoda daha yeni surum olabilir: "
                              "python3 lnx/debian.py cozumle" % (p["ad"], p["url"], e))

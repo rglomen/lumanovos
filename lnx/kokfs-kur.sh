@@ -48,7 +48,6 @@ kur $(yol perl-base)
 rm -f $K/usr/bin/awk; kur $(yol mawk)
 kur $(yol debconf)
 yes '' | ck dpkg --force-depends --install $(sed 's|^|/paket/|' $G/temel.txt)
-ck sh -c 'echo "code code/add-microsoft-repo boolean false" | debconf-set-selections'
 
 adim "dpkg: tum paketler ($(wc -l < $G/liste.txt))"
 ck dpkg --force-depends --force-confold --skip-same-version --install $(cut -d' ' -f2 $G/liste.txt | sed 's|^|/paket/|')
