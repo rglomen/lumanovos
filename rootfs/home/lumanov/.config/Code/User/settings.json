@@ -1,0 +1,6 @@
+{
+    "window.titleBarStyle": "native",
+    "telemetry.telemetryLevel": "off",
+    "update.mode": "none",
+    "workbench.startupEditor": "none"
+}

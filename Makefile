@@ -272,21 +272,23 @@ $(eval $(call lnx_link,system/windowserver))
 lnx: $(LNX_BINS) rootfs/etc/sistem.luf lnx/hazirla.py lnx/init
 	@python3 -I lnx/hazirla.py $(BUILD)/lnx/ek
 
-# BIOS + UEFI melez ISO (CD, USB bellek, VirtualBox): Limine + Debian cekirdegi + Firefox
-lnx-iso: $(LNX_BINS) rootfs/etc/sistem.luf lnx/hazirla.py lnx/init lnx/iso.py lnx/limine.py
+# BIOS + UEFI melez ISO (CD, USB bellek, VirtualBox): Limine + Debian cekirdegi + Debian kok sistemi
+# (apt, Brave, VS Code; paketler tools/debian-paketler.txt kilidiyle indirilir, QEMU'da kurulur: lnx/kokfs.py)
+lnx-iso: $(LNX_BINS) rootfs/etc/sistem.luf lnx/hazirla.py lnx/init lnx/init2 lnx/iso.py lnx/limine.py lnx/kokfs.py lnx/debian.py
 	@python3 -I lnx/hazirla.py --iso $(BUILD)/lnx/ek
 run-lnx-iso:
-	$(QEMU) $(ACCEL) -smp 4 -m 2048M -cdrom $(BUILD)/LumanovOS-linux.iso -boot d -vga std \
+	$(QEMU) $(ACCEL) -smp 4 -m 3072M -cdrom $(BUILD)/LumanovOS-linux.iso -boot d -vga std \
 	  -device qemu-xhci -device usb-tablet -nic user,model=e1000 -device intel-hda -device hda-output -serial stdio
 
-LNX_QEMU = $(QEMU) $(ACCEL) -smp 4 -m 2048M -no-reboot -kernel $(BUILD)/lnx/vmlinuz -initrd $(BUILD)/lnx/initrd.img \
-           -vga std -device qemu-xhci -device usb-tablet -device usb-kbd -nic user,model=e1000
+# hizli gelistirme: yeni initrd (masaustu, uygulamalar) + mevcut ISO'daki Debian kok sistemi (bir kez make lnx-iso)
+LNX_QEMU = $(QEMU) $(ACCEL) -smp 4 -m 3072M -no-reboot -kernel $(BUILD)/lnx/vmlinuz -initrd $(BUILD)/lnx/initrd.img \
+           -cdrom $(BUILD)/LumanovOS-linux.iso -vga std -device qemu-xhci -device usb-tablet -device usb-kbd -nic user,model=e1000
 run-lnx: lnx
-	$(LNX_QEMU) -append "vga=0x361 quiet" -serial stdio
+	$(LNX_QEMU) -append "quiet lumanov.ortam=canli" -serial stdio
 run-lnx-kabuk: lnx
-	$(LNX_QEMU) -append "console=ttyS0 lumanov.kabuk" -nographic
+	$(LNX_QEMU) -append "console=ttyS0 lumanov.kabuk lumanov.ortam=canli" -nographic
 
-# Firefox ESR + Linux kutuphaneleri (Alpine Linux, ~270 MB, SHA-256 dogrulamali)
+# Lumanov Kernel (yerli cekirdek) icin: Firefox ESR + Linux kutuphaneleri (Alpine Linux, ~270 MB, SHA-256 dogrulamali)
 linux:
 	@python3 -I tools/linux-indir.py
 

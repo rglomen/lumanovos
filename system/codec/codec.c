@@ -12,6 +12,8 @@
 static bool matte_on;
 static uint32_t matte_col;
 void codec_set_matte(bool solid, uint32_t rgb) { matte_on = solid; matte_col = rgb; }
+static bool keep_alpha;                 /* PNG: saydamligi ust bayta yaz (simgeler: 0xAARRGGBB) */
+void codec_set_keep_alpha(bool on) { keep_alpha = on; }
 void codec_matte_get(bool *on, uint32_t *col) { *on = matte_on; *col = matte_col; }
 uint32_t *decode_webp(const uint8_t *d, size_t n, struct image_info *inf);
 uint32_t *decode_gif(const uint8_t *d, size_t n, struct image_info *inf);
@@ -304,6 +306,16 @@ static uint32_t *decode_png(const uint8_t *d, size_t sz, struct image_info *inf)
         const uint32_t checker_a = RGB(238, 238, 242), checker_b = RGB(210, 210, 216);
         for (int x = 0; x < w; x++) {
             uint32_t bg = matte_on ? matte_col : ((x >> 3) ^ (y >> 3)) & 1 ? checker_b : checker_a;
+            if (keep_alpha) {
+                uint32_t a = 255, c;
+                if (col_type == 2) c = RGB(cur[x * 3], cur[x * 3 + 1], cur[x * 3 + 2]);
+                else if (col_type == 6) { c = RGB(cur[x * 4], cur[x * 4 + 1], cur[x * 4 + 2]); a = cur[x * 4 + 3]; }
+                else if (col_type == 3) { c = pal[cur[x]]; a = pal_a[cur[x]]; }
+                else if (col_type == 0) c = RGB(cur[x], cur[x], cur[x]);
+                else { c = RGB(cur[x * 2], cur[x * 2], cur[x * 2]); a = cur[x * 2 + 1]; }
+                dst[x] = (c & 0xFFFFFFu) | a << 24;
+                continue;
+            }
             if (col_type == 2) {
                 dst[x] = RGB(cur[x * 3], cur[x * 3 + 1], cur[x * 3 + 2]);
             } else if (col_type == 6) {

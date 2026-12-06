@@ -456,8 +456,8 @@ static int append(const char *path, const char *line, int mode, int gid) {
     return store(path, b, n, mode, gid);
 }
 
-static const char *const std_groups[] = {"audio", "video", "plugdev", "users", "netdev"};
-static const int std_gids[] = {29, 44, 46, 100, 108};
+static const char *const std_groups[] = {"audio", "video", "plugdev", "users", "netdev", "render", "input"};
+static const int std_gids[] = {29, 44, 46, 100, 108, 109, 110};   /* grup yoksa (Debian'da hepsi var) */
 
 /* yeni kullanici: uid/gid >= 1000, kendi grubu, standart gruplar, yoneticiyse sudo */
 int user_create(const char *name, const char *full, const char *pw, int admin) {
@@ -480,7 +480,7 @@ int user_create(const char *name, const char *full, const char *pw, int admin) {
         if (strstr(pb, key) || strstr(gb, key)) { clash = true; uid++; }
     }
     char line[256];
-    snprintf(line, sizeof line, "%s:x:%d:%d:%s,,,:/home/%s:/bin/sh", name, uid, uid, full[0] ? full : name, name);
+    snprintf(line, sizeof line, "%s:x:%d:%d:%s,,,:/home/%s:/bin/bash", name, uid, uid, full[0] ? full : name, name);
     int r = append(PASSWD, line, 0644, 0);
     if (r < 0) return r;
     snprintf(line, sizeof line, "%s:x:%d:", name, uid);

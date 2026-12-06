@@ -1,137 +1,85 @@
 #!/usr/bin/sh
-# LumanovOS (Linux tabani) - ilk betik: dosya sistemleri, suruculer, ag; sonra busybox init.
+# LumanovOS (Linux tabani) - 1. asama (initramfs, busybox):
+# acilis ortamini bulur, Debian kok sistemini (lumanov.sfs, salt okunur) LumanovOS katmani ve
+# yazilabilir ust katmanla birlestirir, sonra ona gecer (switch_root -> /usr/lib/lumanov/init2).
+#   canli (CD/USB):  ust katman RAM'de; kapaninca degisiklikler gider
+#   disk (kurulu):   ust katman veri bolumunde (/veri/kok): apt ile kurulanlar, ayarlar kalicidir
 export PATH=/usr/bin:/sbin:/bin
 mount -t proc proc /proc
 mount -t sysfs sys /sys
 mount -t devtmpfs dev /dev 2>/dev/null
-mkdir -p /dev/pts /dev/shm /tmp /run
-mount -t devpts devpts /dev/pts
-mount -t tmpfs -o mode=1777 shm /dev/shm
-mount -t tmpfs -o mode=1777 tmp /tmp
-mount -t tmpfs run /run
 echo "1 4 1 7" > /proc/sys/kernel/printk
-echo 512 > /proc/sys/net/unix/max_dgram_qlen          # mesaj kapilari (pencere sunucusu) kuyrugu
-echo "0 2147483647" > /proc/sys/net/ipv4/ping_group_range   # ayricaliksiz ping (Ayarlar > Ag testi)
 
 echo
-echo "  LumanovOS - Linux $(uname -r) tabani"
+echo "  LumanovOS - Linux $(uname -r)"
 
-# ---- acilis ortami (CD / USB / disk): /sistem dizinini tasiyan birim
-#      icinde Firefox ve Linux kutuphaneleri (usr/) ve donanim yazilimi (usr/lib/firmware) var
 ORTAM=$(sed -n 's/.*lumanov.ortam=\([a-z]*\).*/\1/p' /proc/cmdline)
-mkdir -p /media/sistem /veri
+kabuk() { echo "  $1"; echo "  kurtarma kabugu (cikinca acilisa devam edilir)"; setsid cttyhack sh; }
+
+modprobe -q -a crc32c_generic sr_mod isofs vfat nls_cp437 nls_iso8859_1 nls_utf8 ext4 overlay squashfs loop \
+    sd_mod usb_storage uas ahci ata_piix nvme virtio_pci virtio_blk virtio_scsi xhci_pci ehci_pci ohci_pci uhci_hcd \
+    sdhci_pci mmc_block 2>/dev/null
+mkdir -p /media/sistem /veri /alt /katman /rw /yeni
+
+# ---- canli: /sistem/LUMANOVOS dosyasini tasiyan CD / USB
 ortam_bul() {
-    modprobe -q -a sr_mod isofs vfat nls_cp437 nls_iso8859_1 nls_utf8 ext4 overlay sd_mod usb_storage uas \
-        ahci ata_piix nvme virtio_blk virtio_scsi xhci_pci ehci_pci ohci_pci uhci_hcd sdhci_pci mmc_block 2>/dev/null
     i=0
-    while [ $i -lt 20 ]; do
-        for d in /dev/sr[0-9] /dev/sd[a-z] /dev/sd[a-z][0-9] /dev/nvme[0-9]n[0-9]p[0-9] /dev/vd[a-z][0-9] /dev/mmcblk[0-9]p[0-9]; do
+    while [ $i -lt 40 ]; do
+        for d in /dev/sr[0-9] /dev/sd[a-z] /dev/sd[a-z][0-9] /dev/nvme[0-9]n[0-9]p[0-9] /dev/vd[a-z] /dev/vd[a-z][0-9] /dev/mmcblk[0-9]p[0-9]; do
             [ -b "$d" ] || continue
             mount -o ro "$d" /media/sistem 2>/dev/null || continue
-            [ -f /media/sistem/sistem/LUMANOVOS ] && { echo "  ortam : $d"; return 0; }
+            [ -f /media/sistem/sistem/lumanov.sfs ] && { echo "  ortam : $d"; return 0; }
             umount /media/sistem
         done
         i=$((i + 1)); sleep 0.5
     done
     return 1
 }
-[ -n "$ORTAM" ] && ortam_bul
-# kalici veri bolumu (diske kurulumda): /etc degisiklikleri ve /home saklanir
-VERI=$(findfs LABEL=LUMANOV-VERI 2>/dev/null)
-if [ -n "$VERI" ] && mount -t ext4 "$VERI" /veri 2>/dev/null; then
-    mkdir -p /veri/etc-ust /veri/etc-is /veri/home /veri/root
-    [ -n "$(ls -A /veri/home 2>/dev/null)" ] || cp -a /home/. /veri/home/   # kurulumda kullanici olusturulmadiysa
-    TAKAS=$(findfs LABEL=LUMANOV-TAKAS 2>/dev/null) && swapon "$TAKAS" 2>/dev/null
-    mount -t overlay etc -o lowerdir=/etc,upperdir=/veri/etc-ust,workdir=/veri/etc-is /etc
-    mount --bind /veri/home /home
-    mount --bind /veri/root /root
-    echo "  veri  : $VERI (kalici)"
-fi
-# /usr: initramfs ustte, sistem kutuphaneleri (Firefox vb.) altta - salt okunur birlesim.
-# Diske kurulumda veri bolumunde (ext2), CD/USB'de ortamin kendisinde.
-for SUSR in /veri/sistem/usr /media/sistem/sistem/usr; do
-    if [ -d "$SUSR" ]; then
-        mount -t overlay sistem -o lowerdir=/usr:$SUSR /usr || echo "  UYARI: /usr birlestirilemedi ($SUSR)"
-        break
-    fi
-done
-
-# suruculer: acilista var olan aygitlar (soguk takma) + sonradan takilanlar (mdev -d)
-yukle() {
-    find /sys/devices -name modalias -exec cat {} + 2>/dev/null | sort -u | while read a; do
-        modprobe -q -b "$a" 2>/dev/null
+# ---- kurulu: LUMANOV-VERI etiketli ext4 bolumu
+veri_bul() {
+    i=0
+    while [ $i -lt 40 ]; do
+        VERI=$(findfs LABEL=LUMANOV-VERI 2>/dev/null) && return 0
+        i=$((i + 1)); sleep 0.25
     done
+    return 1
 }
-yukle; yukle
-mdev -s
-# ses + ekran: audio / video gruplarina acik (standart Linux)
-izin() { chown 0:29 /dev/snd/* 2>/dev/null; chmod 660 /dev/snd/* 2>/dev/null
-         chown 0:44 /dev/dri/* 2>/dev/null; chmod 660 /dev/dri/* 2>/dev/null; }
-izin
-# acilis animasyonu (pencere sunucusu gelene dek; kurtarma kabugunda yok).
-# Ekran karti surucusu YUKLENDIKTEN sonra baslar: once baslarsa firmware cercevesini
-# (efifb/vesafb) acik tutar ve vmwgfx (VirtualBox/VMware) gibi suruculer "mesgul" (-16) hatasiyla yuklenemez.
-if ! grep -q lumanov.kabuk /proc/cmdline; then
-    /bin/acilis </dev/null >/dev/null 2>&1 &
-fi
-mdev -d 2>/dev/null
-# USB gibi gec beliren aygitlar (denetleyici surucusu yuklendikten sonra numaralanir)
-( for i in 1 2 3 4 5 6 8 10 15 20; do sleep 1; yukle; izin; /etc/wifi.sh; done ) &   # gec gelen kartlar (USB Wi-Fi)
-echo "  surucu: $(wc -l < /proc/modules) modul, ekran: $(cat /sys/class/graphics/fb0/virtual_size 2>/dev/null)"
 
-hostname -F /etc/hostname 2>/dev/null
-ip link set lo up
-for n in /sys/class/net/*; do
-    n=${n##*/}; [ "$n" = lo ] && continue
-    [ -d "/sys/class/net/$n/wireless" ] && continue          # kablosuz: /etc/wifi.sh
-    ip link set "$n" up && udhcpc -q -b -i "$n" -s /etc/udhcpc.sh >/dev/null 2>&1 &
-done
+SFS=
+if [ "$ORTAM" = disk ] && veri_bul && mount -t ext4 "$VERI" /veri; then
+    echo "  veri  : $VERI"
+    [ -f /veri/sistem/lumanov.sfs ] && SFS=/veri/sistem/lumanov.sfs
+    mkdir -p /veri/kok/ust /veri/kok/is /veri/home
+    UST=/veri/kok/ust IS=/veri/kok/is
+fi
+if [ -z "$SFS" ] && ortam_bul; then
+    SFS=/media/sistem/sistem/lumanov.sfs
+fi
+[ -n "$SFS" ] || kabuk "HATA: LumanovOS sistem dosyasi (sistem/lumanov.sfs) bulunamadi"
+if [ -z "$UST" ]; then
+    mount -t tmpfs -o mode=755 rw /rw
+    mkdir -p /rw/ust /rw/is
+    UST=/rw/ust IS=/rw/is
+fi
 
-# kullanicilar: standart Linux dosyalari (/etc/passwd, /etc/group, /etc/shadow)
-# Eski LumanovOS kurulumu (/etc/kullanicilar + /etc/parolalar, kalici /etc) bir kez tasinir;
-# eski parola ozetleri "$lum$tuz$ozet" olarak korunur (ilk degisiklikte $6$ olur).
-if [ -f /etc/kullanicilar ]; then
-    echo "  kullanicilar Linux bicimine tasiniyor"
-    awk -F: 'BEGIN { print "root:x:0:0:root:/root:/bin/sh"; print "nobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin" }
-             $1 != "" && $1 !~ /^#/ && $2 >= 1000 { printf "%s:x:%d:%d:%s,,,:%s:/bin/sh\n", $1, $2, $2, $4, $3 }' \
-        /etc/kullanicilar > /etc/passwd
-    awk -F: 'NR == FNR { if (NF == 3) h[$1] = ($3 == "" ? "" : "$lum$" $2 "$" $3); next }
-             FNR == 1 { print "root:*:20000:0:99999:7:::"; print "nobody:*:20000:0:99999:7:::" }
-             $1 != "" && $1 !~ /^#/ && $2 >= 1000 { printf "%s:%s:20000:0:99999:7:::\n", $1, h[$1] }' \
-        /etc/parolalar /etc/kullanicilar > /etc/shadow 2>/dev/null
-    hepsi=$(awk -F: '$1 != "" && $1 !~ /^#/ && $2 >= 1000 { printf "%s%s", s, $1; s = "," }' /etc/kullanicilar)
-    yon=$(awk -F: '$1 != "" && $1 !~ /^#/ && $2 >= 1000 && $5 == 1 { printf "%s%s", s, $1; s = "," }' /etc/kullanicilar)
-    { echo "root:x:0:"; echo "sudo:x:27:$yon"; echo "audio:x:29:$hepsi"; echo "video:x:44:$hepsi"
-      echo "plugdev:x:46:$hepsi"; echo "shadow:x:42:"; echo "users:x:100:$hepsi"; echo "netdev:x:108:$hepsi"
-      echo "nogroup:x:65534:"
-      awk -F: '$1 != "" && $1 !~ /^#/ && $2 >= 1000 { printf "%s:x:%d:\n", $1, $2 }' /etc/kullanicilar; } > /etc/group
-    mv /etc/kullanicilar /etc/kullanicilar.eski
-    mv /etc/parolalar /etc/parolalar.eski 2>/dev/null
+# ---- katmanlar: ust (yazilabilir) > LumanovOS (masaustu, uygulamalar) > Debian
+mount -t squashfs -o ro,loop "$SFS" /alt || kabuk "HATA: $SFS baglanamadi"
+mount -t tmpfs -o mode=755 katman /katman
+cp -a /lumanov-katman/. /katman/
+mount -t overlay kok -o lowerdir=/katman:/alt,upperdir=$UST,workdir=$IS /yeni || kabuk "HATA: kok sistem birlestirilemedi"
+if grep -q " /veri " /proc/mounts; then
+    [ -n "$(ls -A /veri/home 2>/dev/null)" ] || cp -a /katman/home/. /veri/home/
+    mount --bind /veri/home /yeni/home
+    mkdir -p /yeni/veri
+    mount --move /veri /yeni/veri
 fi
-chown 0:42 /etc/shadow; chmod 640 /etc/shadow
-chmod 644 /etc/passwd /etc/group
-mkdir -p /root && chmod 700 /root
-# ev dizinleri: sahibi kullanici olsun (ilk acilis ya da tasinma)
-while IFS=: read ad x uid gid tam ev kabuk; do
-    [ "$uid" -ge 1000 ] 2>/dev/null && [ "$uid" -lt 60000 ] || continue
-    [ -d "$ev" ] || continue
-    for d in Belgeler Resimler Videolar "Masaüstü" "İndirilenler" .cop; do
-        [ -d "$ev/$d" ] || { mkdir -p "$ev/$d"; chown "$uid:$gid" "$ev/$d"; }
-    done
-    [ "$(stat -c %u "$ev" 2>/dev/null)" = "$uid" ] || chown -R "$uid:$gid" "$ev"
-    chmod 700 "$ev"
-done < /etc/passwd
-mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
-/etc/wifi.sh                                               # kablosuz kartlar: wpa_supplicant + DHCP
-
-# surec yoneticisi (PID 1): sahipsiz surecleri toplar, gorevleri yeniden baslatir
-: > /etc/inittab
-if ! grep -q lumanov.kabuk /proc/cmdline; then
-    echo "::respawn:/etc/oturum.sh" >> /etc/inittab
+if grep -q " /media/sistem " /proc/mounts; then
+    mkdir -p /yeni/media/sistem
+    mount --move /media/sistem /yeni/media/sistem
 fi
-if grep -q console=ttyS0 /proc/cmdline || grep -q lumanov.kabuk /proc/cmdline; then
-    echo "::respawn:/usr/bin/cttyhack /usr/bin/sh -l" >> /etc/inittab
-fi
-echo "::ctrlaltdel:/usr/bin/reboot" >> /etc/inittab
-echo "::shutdown:/usr/bin/sync" >> /etc/inittab
-exec /usr/bin/init
+for d in dev proc sys run tmp; do [ -d /yeni/$d ] || mkdir -p /yeni/$d; done
+grep -q lumanov.kabuk1 /proc/cmdline && kabuk "1. asama sonu (/yeni)"
+mount --move /dev /yeni/dev
+mount --move /sys /yeni/sys
+mount --move /proc /yeni/proc
+exec switch_root /yeni /usr/lib/lumanov/init2

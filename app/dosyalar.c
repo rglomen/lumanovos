@@ -481,20 +481,25 @@ static void open_path(const char *p, int kind) {
     }
     if (kind == T_IMAGE && !has_ext(name, ".svg")) {
         char *argv[] = {"resimler", (char *)p, 0};
-        spawn("/bin/resimler", argv, SPAWN_DETACH);
+        spawn(LUM_BIN "resimler", argv, SPAWN_DETACH);
     } else if (kind == T_VIDEO || kind == T_AUDIO) {
         char *argv[] = {"videolar", (char *)p, 0};
-        spawn("/bin/videolar", argv, SPAWN_DETACH);
+        spawn(LUM_BIN "videolar", argv, SPAWN_DETACH);
     } else if (kind == T_HTML || kind == T_DOC || has_ext(name, ".svg")) {
         char url[LUM_PATH_MAX + 8];
         snprintf(url, sizeof url, "file://%s", p);
+#ifdef LUM_LINUX
+        char *argv[] = {"x-www-browser", url, 0};          /* varsayilan tarayici (Brave) */
+        spawn("/usr/bin/x-www-browser", argv, SPAWN_DETACH);
+#else
         char *argv[] = {"firefox", url, 0};
-        spawn("/bin/firefox", argv, SPAWN_DETACH);
+        spawn(LUM_BIN "firefox", argv, SPAWN_DETACH);
+#endif
     } else if (kind == T_ARCHIVE) {
         snprintf(status, sizeof status, _("Arşivler henüz açılamıyor: Terminal'de 'tar' kullanabilirsin."));
     } else {
         char *argv[] = {"notdefteri", (char *)p, 0};
-        spawn("/bin/notdefteri", argv, SPAWN_DETACH);
+        spawn(LUM_BIN "notdefteri", argv, SPAWN_DETACH);
     }
 }
 
@@ -512,7 +517,7 @@ static void open_sel(void) {
 
 static void open_terminal(const char *dir) {
     char *argv[] = {"terminal", (char *)dir, 0};
-    spawn("/bin/terminal", argv, SPAWN_DETACH);
+    spawn(LUM_BIN "terminal", argv, SPAWN_DETACH);
 }
 
 static void new_item(bool folder) {

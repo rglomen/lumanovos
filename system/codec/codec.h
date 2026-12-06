@@ -45,6 +45,7 @@ void codec_set_matte(bool solid, uint32_t rgb);
 /* SVG: dogal boyut ve ARGB cizim (W/H <= 0: dogal boyut) */
 bool codec_svg_size(const char *s, size_t n, int *w, int *h);
 uint32_t *codec_render_svg(const char *s, size_t n, int W, int H, uint32_t current_color);
+void codec_set_keep_alpha(bool on);   /* PNG saydamligi korunur (0xAARRGGBB) */
 uint32_t *codec_decode_image(const uint8_t *data, size_t size, struct image_info *info);
 
 /* Dosya yolundan goruntu coz */

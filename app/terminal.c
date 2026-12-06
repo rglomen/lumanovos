@@ -14,6 +14,8 @@ static int first, last, crow, ccol, scroll;      /* crow: imlecin bulundugu sati
 static uint32_t cur_fg = FG;
 static window_t *win;
 static int in_w, out_r, sh_pid;
+static bool pty;                                  /* Linux: gercek uc birim (bash, apt, nano) */
+static int pty_cols, pty_rows;
 
 static const uint32_t ansi_pal[16] = {
     RGB(40, 42, 54),    RGB(255, 85, 85),   RGB(80, 250, 123),  RGB(241, 250, 140),
@@ -62,9 +64,10 @@ static void put_cp(uint32_t cp) {
     case '\n': newline(); return;
     case '\r': ccol = 0; return;
     case '\t': do put_cp(' '); while (ccol % 8); return;
-    case '\b':
-        if (ccol > 0) { ccol--; line(crow)[ccol] = ' '; }
+    case '\b':                                     /* uc birimde yalnizca imleci geri al */
+        if (ccol > 0) { ccol--; if (!pty) line(crow)[ccol] = ' '; }
         return;
+    case 7: return;                                /* zil */
     }
     if (cp < 32) return;
     if (ccol >= cols()) newline();
@@ -103,6 +106,7 @@ static void csi(const char *esc, char cmd) {
         break;
     case 'K':                                        /* satir sonuna kadar sil */
         if (a[0] == 0) for (int c = ccol; c < MAXC; c++) { line(crow)[c] = ' '; lcol(crow)[c] = FG; }
+        else if (a[0] == 1) for (int c = 0; c <= ccol && c < MAXC; c++) { line(crow)[c] = ' '; lcol(crow)[c] = FG; }
         else if (a[0] == 2) clear_line(crow);
         break;
     case 'A': { int top = screen_top(); crow -= n; if (crow < top) crow = top; break; }
@@ -110,6 +114,20 @@ static void csi(const char *esc, char cmd) {
     case 'C': ccol += n; if (ccol >= cols()) ccol = cols() - 1; break;
     case 'D': ccol -= n; if (ccol < 0) ccol = 0; break;
     case 'G': ccol = n - 1 < cols() ? n - 1 : cols() - 1; break;
+    case 'P': {                                      /* karakter sil (satir sola kayar) */
+        uint32_t *l = line(crow), *f = lcol(crow);
+        for (int c = ccol; c < MAXC; c++) { l[c] = c + n < MAXC ? l[c + n] : ' '; f[c] = c + n < MAXC ? f[c + n] : FG; }
+        break;
+    }
+    case '@': {                                      /* bosluk ekle */
+        uint32_t *l = line(crow), *f = lcol(crow);
+        for (int c = MAXC - 1; c >= ccol; c--) { l[c] = c - n >= ccol ? l[c - n] : ' '; f[c] = c - n >= ccol ? f[c - n] : FG; }
+        break;
+    }
+    case 'X':                                        /* karakterleri bosalt */
+        for (int c = ccol; c < ccol + n && c < MAXC; c++) { line(crow)[c] = ' '; lcol(crow)[c] = FG; }
+        break;
+    case 'd': { int top = screen_top(); crow = top + (n - 1 < rows() ? n - 1 : rows() - 1); break; }
     }
 }
 
@@ -201,9 +219,49 @@ static void interrupt_child(void) {
     write(in_w, "\n", 1);
 }
 
+static void handle_key_pty(struct gui_event *e) {
+    char out[4];
+    switch (e->key) {
+    case KEY_ENTER:     write(in_w, "\r", 1); break;
+    case KEY_BACKSPACE: write(in_w, "\177", 1); break;
+    case KEY_TAB:       write(in_w, "\t", 1); break;
+    case KEY_ESC:       write(in_w, "\033", 1); break;
+    case KEY_UP:        write(in_w, "\033[A", 3); break;
+    case KEY_DOWN:      write(in_w, "\033[B", 3); break;
+    case KEY_RIGHT:     write(in_w, "\033[C", 3); break;
+    case KEY_LEFT:      write(in_w, "\033[D", 3); break;
+    case KEY_HOME:      write(in_w, "\033[H", 3); break;
+    case KEY_END:       write(in_w, "\033[F", 3); break;
+    case KEY_DELETE:    write(in_w, "\033[3~", 4); break;
+    case KEY_PGUP:      write(in_w, "\033[5~", 4); break;
+    case KEY_PGDN:      write(in_w, "\033[6~", 4); break;
+    case KEY_CHAR:
+        if ((e->mods & MOD_CTRL) && (e->ch == 'v' || e->ch == 'V') && (e->mods & MOD_SHIFT)) {
+            char cb[256];
+            int n = clip_get(cb, sizeof cb);
+            if (n > 0) write(in_w, cb, (size_t)n);
+            break;
+        }
+        if ((e->mods & MOD_CTRL) && e->ch < 128 && ((e->ch | 0x20) >= 'a' && (e->ch | 0x20) <= 'z')) {
+            char c = (char)((e->ch | 0x20) - 'a' + 1);     /* Ctrl+C -> 0x03 (SIGINT), Ctrl+D -> EOF */
+            if (c == 22) {                                  /* Ctrl+V: yapistir */
+                char cb[256];
+                int n = clip_get(cb, sizeof cb);
+                if (n > 0) write(in_w, cb, (size_t)n);
+                break;
+            }
+            write(in_w, &c, 1);
+            break;
+        }
+        write(in_w, out, (size_t)utf8_encode(e->ch, out));
+        break;
+    }
+}
+
 static void handle_key(struct gui_event *e) {
     char out[4];
     scroll = 0;
+    if (pty) { handle_key_pty(e); return; }
     switch (e->key) {
     case KEY_ENTER:     write(in_w, "\n", 1); break;
     case KEY_BACKSPACE: write(in_w, "\b", 1); break;
@@ -238,12 +296,33 @@ int main(int argc, char **argv) {
         snprintf(kv, sizeof kv, "LINES=%d", rows());
         lx_setenv(kv);
     }
-    char *sh_argv[] = {"sh", 0};
-    sh_pid = spawn_io("/bin/sh", sh_argv, SPAWN_DETACH, fds);
-    close(in[0]);
-    close(out[1]);
-    in_w = in[1];
-    out_r = out[0];
+#ifdef LUM_LINUX
+    /* kullanicinin kabugu (bash) sahte uc birimde, oturum acma kabugu olarak */
+    struct user u;
+    char shell[64] = "/bin/bash";
+    if (user_by_uid(getuid(), &u) == 0 && u.shell[0] == '/') snprintf(shell, sizeof shell, "%s", u.shell);
+    char argv0[40];
+    const char *base = strrchr(shell, '/');
+    snprintf(argv0, sizeof argv0, "-%s", base ? base + 1 : shell);
+    char *login_argv[] = {argv0, 0};
+    pty_cols = cols();
+    pty_rows = rows();
+    int m = -1;
+    sh_pid = lx_pty_spawn(shell, login_argv, pty_cols, pty_rows, &m);
+    if (sh_pid > 0) {
+        pty = true;
+        in_w = out_r = m;
+        close(in[0]); close(in[1]); close(out[0]); close(out[1]);
+    } else
+#endif
+    {
+        char *sh_argv[] = {"sh", 0};
+        sh_pid = spawn_io(LUM_BIN "sh", sh_argv, SPAWN_DETACH, fds);
+        close(in[0]);
+        close(out[1]);
+        in_w = in[1];
+        out_r = out[0];
+    }
     clear_line(0);
     if (sh_pid < 0) feed(_("Kabuk baslatilamadi.\n"), 21);
     render();
@@ -253,7 +332,14 @@ int main(int argc, char **argv) {
         bool dirty = false;
         long n;
         while ((n = read(out_r, buf, sizeof buf)) > 0) { feed(buf, n); dirty = true; scroll = 0; }
-        if (n == 0) break;
+        if (n == 0 || (pty && n < 0 && n != -11 /* EAGAIN */)) break;     /* kabuk kapandi (PTY: EIO) */
+#ifdef LUM_LINUX
+        if (pty && (cols() != pty_cols || rows() != pty_rows)) {
+            pty_cols = cols();
+            pty_rows = rows();
+            lx_pty_resize(in_w, pty_cols, pty_rows);
+        }
+#endif
         struct gui_event ev;
         int got = ui_event(win, &ev, dirty ? 0 : 20);
         while (got > 0) {

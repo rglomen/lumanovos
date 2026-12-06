@@ -1,0 +1,64 @@
+#!/bin/sh
+# LumanovOS (Linux tabani) - 2. asama: Debian kok sisteminde (PID 1).
+# Aygitlar (udev), ag, Wi-Fi, D-Bus, kullanicilar; sonra surec yoneticisi (busybox init)
+# masaustu oturumunu (oturum.sh -> pencere sunucusu) baslatir ve kapanirsa yeniden acar.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+L=/usr/lib/lumanov
+BB=$L/busybox
+mount -t tmpfs -o mode=755,nosuid,nodev run /run
+mount -t tmpfs -o mode=1777,nosuid,nodev tmp /tmp
+mkdir -p /dev/pts /dev/shm /run/lock /run/user
+mount -t devpts -o gid=5,mode=620,ptmxmode=666 devpts /dev/pts
+mount -t tmpfs -o mode=1777,nosuid,nodev shm /dev/shm
+ln -sf /proc/self/fd /dev/fd 2>/dev/null
+echo 512 > /proc/sys/net/unix/max_dgram_qlen                   # mesaj kapilari (pencere sunucusu) kuyrugu
+echo "0 2147483647" > /proc/sys/net/ipv4/ping_group_range      # ayricaliksiz ping
+hostname -F /etc/hostname 2>/dev/null
+[ -s /etc/machine-id ] || dbus-uuidgen > /etc/machine-id       # kurulu sistemde bir kez (kalici)
+
+# ---- aygitlar: udev (suruculer, donanim yazilimi, /dev izinleri: video, audio, input gruplari)
+/usr/lib/systemd/systemd-udevd --daemon --resolve-names=never 2>/dev/null
+udevadm trigger --type=subsystems --action=add
+udevadm trigger --type=devices --action=add
+udevadm settle --timeout=20
+# acilis animasyonu: ekran karti surucusu yuklendikten sonra (firmware cercevesini tutmasin)
+grep -q lumanov.kabuk /proc/cmdline || $L/bin/acilis </dev/null >/dev/null 2>&1 &
+echo "  surucu: $(wc -l < /proc/modules) modul"
+
+TAKAS=$(blkid -L LUMANOV-TAKAS 2>/dev/null) && swapon "$TAKAS" 2>/dev/null
+
+# ---- ag: kablolu DHCP (busybox udhcpc), Wi-Fi (wpa_supplicant)
+ip link set lo up
+for n in /sys/class/net/*; do
+    n=${n##*/}; [ "$n" = lo ] && continue
+    [ -d "/sys/class/net/$n/wireless" ] && continue
+    ip link set "$n" up && $BB udhcpc -q -b -i "$n" -s $L/udhcpc.sh >/dev/null 2>&1 &
+done
+mkdir -p /run/dbus
+dbus-daemon --system --fork 2>/dev/null
+$L/wifi.sh
+( for i in 2 5 10 20; do sleep $i; $L/wifi.sh; done ) &          # gec gelen kartlar (USB Wi-Fi)
+
+# ---- kullanicilar: ev dizinleri ve standart klasorler
+while IFS=: read ad x uid gid tam ev kabuk; do
+    [ "$uid" -ge 1000 ] 2>/dev/null && [ "$uid" -lt 60000 ] || continue
+    [ -d "$ev" ] || continue
+    for d in Belgeler Resimler Videolar "Masaüstü" "İndirilenler" .cop; do
+        [ -d "$ev/$d" ] || { mkdir -p "$ev/$d"; chown "$uid:$gid" "$ev/$d"; }
+    done
+    [ "$(stat -c %u "$ev" 2>/dev/null)" = "$uid" ] || chown -R "$uid:$gid" "$ev"
+    chmod 700 "$ev"
+done < /etc/passwd
+mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
+
+# ---- surec yoneticisi (PID 1): oturum + (kurtarma/seri) kabuk
+{
+    grep -q lumanov.kabuk /proc/cmdline || echo "::respawn:$L/oturum.sh"
+    if grep -q console=ttyS0 /proc/cmdline || grep -q lumanov.kabuk /proc/cmdline; then
+        echo "::respawn:$BB cttyhack /bin/bash -l"
+    fi
+    echo "::ctrlaltdel:$BB reboot"
+    echo "::shutdown:$BB sync"
+} > /run/inittab
+mount --bind /run/inittab /etc/inittab 2>/dev/null || cp /run/inittab /etc/inittab
+exec $BB init

@@ -1,4 +1,4 @@
-#!/usr/bin/sh
+#!/bin/sh
 # udhcpc: DHCP adresini uygula
 case "$1" in
 bound|renew)

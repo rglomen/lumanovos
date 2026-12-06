@@ -144,6 +144,39 @@ int  lx_echo(int fd, int on) {
     if (on) t[3] |= 0x8; else t[3] &= ~0x8u;        /* ECHO */
     return (int)S3(L_ioctl, fd, 0x5402 /* TCSETS */, t);
 }
+/* sahte uc birim: /dev/ptmx -> /dev/pts/N; cocuk yeni oturumda, N denetim uc birimi (bash, apt, nano) */
+int lx_pty_resize(int m, int cols, int rows) {
+    uint16_t ws[4] = {(uint16_t)rows, (uint16_t)cols, 0, 0};
+    return (int)S3(L_ioctl, m, 0x5414 /* TIOCSWINSZ */, ws);
+}
+int lx_pty_spawn(const char *p, char *const argv[], int cols, int rows, int *master) {
+    int m = (int)S3(L_open, "/dev/ptmx", 2 /* O_RDWR */ | 0x100 /* O_NOCTTY */ | L_O_CLOEXEC | 0x800 /* O_NONBLOCK */, 0);
+    if (m < 0) return m;
+    int unlock = 0, n = -1;
+    if (S3(L_ioctl, m, 0x40045431 /* TIOCSPTLCK */, &unlock) < 0 || S3(L_ioctl, m, 0x80045430 /* TIOCGPTN */, &n) < 0) {
+        S1(L_close, m);
+        return -5;
+    }
+    lx_pty_resize(m, cols, rows);
+    char slave[32];
+    snprintf(slave, sizeof slave, "/dev/pts/%d", n);
+    long pid = S0(L_fork);
+    if (pid < 0) { S1(L_close, m); return (int)pid; }
+    if (pid == 0) {
+        S0(L_setsid);
+        int s = (int)S3(L_open, slave, 2 /* O_RDWR */, 0);
+        if (s < 0) S1(L_exit_group, 126);
+        S3(L_ioctl, s, 0x540E /* TIOCSCTTY */, 0);
+        for (int i = 0; i < 3; i++) S2(L_dup2, s, i);
+        if (s > 2) S1(L_close, s);
+        uint64_t mask = 0;
+        S4(L_sigprocmask, 2, &mask, 0, 8);
+        S3(L_execve, p, argv, environ_);
+        S1(L_exit_group, 127);
+    }
+    *master = m;
+    return (int)pid;
+}
 int  setuid(int uid)                            { return (int)S1(L_setuid, uid); }
 int  chdir(const char *p)                       { return (int)S1(L_chdir, p); }
 int  getcwd(char *buf, size_t len)              { long r = S2(L_getcwd, buf, len); return r < 0 ? (int)r : 0; }
@@ -329,32 +362,18 @@ int fsinfo(struct lum_fsinfo *fi) {
     fi->total_inodes = sf[5];
     fi->free_inodes = sf[6];
     strlcpy(fi->label, "LumanovOS", sizeof fi->label);
-    /* kok dosya sistemi: RAM (initramfs) = canli mod, yoksa disk bolumu */
-    static char mi[4096];
+    /* kok: Debian (squashfs) + ust katman. Ust katman veri bolumundeyse (/veri bagli) kurulu sistem,
+     * RAM'deyse canli mod. Doluluk kurulu sistemde veri bolumunden okunur. */
+    static char mi[16384];
     strlcpy(fi->device, "RAM", sizeof fi->device);
     fi->live = 1;
-    if (read_file("/proc/self/mountinfo", mi, sizeof mi) > 0)
-        for (char *l = mi; l && *l;) {
-            char *nl = strchr(l, '\n');
-            if (nl) *nl = 0;
-            char *f = l; int k = 0;
-            while (f && k < 4) { f = strchr(f, ' '); if (f) f++; k++; }
-            char *dash = strstr(l, " - ");
-            if (f && f[0] == '/' && f[1] == ' ' && dash) {
-                char type[16] = "", src[64] = "";
-                char *t = dash + 3; int i = 0;
-                while (*t && *t != ' ' && i < 15) type[i++] = *t++;
-                if (*t == ' ') t++;
-                i = 0;
-                while (*t && *t != ' ' && i < 63) src[i++] = *t++;
-                if (strcmp(type, "rootfs") && strcmp(type, "tmpfs") && strcmp(type, "ramfs")) {
-                    fi->live = 0;
-                    const char *b2 = strrchr(src, '/');
-                    strlcpy(fi->device, b2 ? b2 + 1 : src, sizeof fi->device);
-                }
-            }
-            l = nl ? nl + 1 : 0;
-        }
+    if (S2(L_statfs, "/veri", sf) == 0 && read_file("/proc/self/mountinfo", mi, sizeof mi) > 0 && strstr(mi, " /veri ")) {
+        fi->block_size = sf[1];
+        fi->total_blocks = sf[2];
+        fi->free_blocks = sf[4];
+        fi->total_inodes = sf[5];
+        fi->free_inodes = sf[6];
+    }
     /* diske kurulu sistem: kok RAM'de ama /veri (kalici bolum) bagli -> canli degil */
     if (fi->live && read_file("/proc/self/mountinfo", mi, sizeof mi) > 0) {
         char *v = strstr(mi, " /veri ");
@@ -391,12 +410,12 @@ int spawn_io(const char *p, char *const argv[], int flags, const int fds[3]) {
         if (flags & SPAWN_DETACH) S0(L_setsid);
         char **envp = environ_;
         static char *nenv[64];
-        static char home[96];
+        static char home[96], xdg_e[48], dbus_e[80], shell_e[48];
         if (flags & SPAWN_AS_UID) {
             int uid = (flags >> 16) & 0xFFFF;
             /* oturum ortami: HOME/USER/LOGNAME hedef kullanicinin; gruplar /etc/group'tan (initgroups) */
             static char user_e[48], logname_e[48];
-            struct user u;
+            struct user u = {0};
             int gid = uid, gids[32], ng = 0;
             if (user_by_uid(uid, &u) == 0) {
                 snprintf(home, sizeof home, "HOME=%s", u.home);
@@ -410,12 +429,25 @@ int spawn_io(const char *p, char *const argv[], int flags, const int fds[3]) {
                 snprintf(logname_e, sizeof logname_e, "LOGNAME=%d", uid);
                 gids[ng++] = gid;
             }
+            /* kullanicinin calisma dizini (XDG_RUNTIME_DIR) ve oturum D-Bus'i: /run/user/<uid> */
+            char rd[32];
+            snprintf(rd, sizeof rd, "/run/user/%d", uid);
+            S2(L_mkdir, "/run/user", 0755);
+            if (S2(L_mkdir, rd, 0700) == 0) S3(L_chown, rd, uid, gid);
+            snprintf(xdg_e, sizeof xdg_e, "XDG_RUNTIME_DIR=%s", rd);
+            snprintf(dbus_e, sizeof dbus_e, "DBUS_SESSION_BUS_ADDRESS=unix:path=%s/bus", rd);
+            snprintf(shell_e, sizeof shell_e, "SHELL=%s", u.shell[0] == '/' ? u.shell : "/bin/bash");
             int k = 0;
-            for (char **e = environ_; e && *e && k < 58; e++)
-                if (strncmp(*e, "HOME=", 5) && strncmp(*e, "USER=", 5) && strncmp(*e, "LOGNAME=", 8)) nenv[k++] = *e;
+            for (char **e = environ_; e && *e && k < 54; e++)
+                if (strncmp(*e, "HOME=", 5) && strncmp(*e, "USER=", 5) && strncmp(*e, "LOGNAME=", 8) &&
+                    strncmp(*e, "XDG_RUNTIME_DIR=", 16) && strncmp(*e, "DBUS_SESSION_BUS_ADDRESS=", 25) &&
+                    strncmp(*e, "SHELL=", 6)) nenv[k++] = *e;
             nenv[k++] = home;
             nenv[k++] = user_e;
             nenv[k++] = logname_e;
+            nenv[k++] = xdg_e;
+            nenv[k++] = dbus_e;
+            nenv[k++] = shell_e;
             nenv[k] = 0;
             envp = nenv;
             if (S2(L_setgroups, ng, gids) < 0 || S1(L_setgid, gid) < 0 || S1(L_setuid, uid) < 0)
@@ -1553,8 +1585,8 @@ int net_dhcp(void) {
     if (!net_iface(ifn, sizeof ifn)) return -19;
     char *ip_up[] = {"ip", "link", "set", ifn, "up", 0};
     run_wait("/usr/bin/ip", ip_up);
-    char *argv[] = {"udhcpc", "-q", "-n", "-t", "4", "-i", ifn, "-s", "/etc/udhcpc.sh", 0};
-    return run_wait("/usr/bin/udhcpc", argv) == 0 ? 0 : -110;
+    char *argv[] = {"udhcpc", "-q", "-n", "-t", "4", "-i", ifn, "-s", LUM_LIB "udhcpc.sh", 0};
+    return run_wait(LUM_LIB "busybox", argv) == 0 ? 0 : -110;
 }
 
 static uint16_t csum(const uint8_t *d, int n) {

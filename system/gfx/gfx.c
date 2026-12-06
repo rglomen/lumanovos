@@ -647,13 +647,23 @@ void gfx_wallpaper(canvas_t *c, int style) {
 }
 
 /* ------------------------------------------------------------ cift dogrusal RGBA32 simge cizici */
+static void blit_argb(canvas_t *c, int dx, int dy, int s, const uint32_t *src, int dim);
 static bool blit_rgba_icon(canvas_t *c, int dx, int dy, int s, int idx) {
     if (!luf_icons || idx < 0 || idx >= luf_nicons || s <= 0) return false;
-    int dim = luf_icon_dim;
-    const uint32_t *src = luf_icons + (size_t)idx * dim * dim;
+    blit_argb(c, dx, dy, s, luf_icons + (size_t)idx * luf_icon_dim * luf_icon_dim, luf_icon_dim);
+    return true;
+}
+
+/* kare ARGB resim (kurulu uygulamalarin PNG simgeleri) */
+void gfx_icon_image(canvas_t *c, int x, int y, int s, const uint32_t *px, int w, int h) {
+    if (px && w > 0 && w == h) blit_argb(c, x, y, s, px, w);
+}
+
+static void blit_argb(canvas_t *c, int dx, int dy, int s, const uint32_t *src, int dim) {
+    if (s <= 0 || dim <= 0) return;
 
     rect_t cl = rect_intersect(rect_make(dx, dy, s, s), c->clip);
-    if (rect_empty(cl)) return true;
+    if (rect_empty(cl)) return;
 
     int step = ((dim - 1) << 8) / (s > 1 ? s - 1 : 1);
     for (int yy = cl.y; yy < cl.y + cl.h; yy++) {
@@ -678,7 +688,6 @@ static bool blit_rgba_icon(canvas_t *c, int dx, int dy, int s, int idx) {
             *dst = a >= 255 ? rgb : gfx_mix(*dst, rgb, a);
         }
     }
-    return true;
 }
 
 void gfx_icon_folder(canvas_t *c, int x, int y, int s) {

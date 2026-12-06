@@ -67,5 +67,6 @@ int         gfx_isin(int deg);      /* sin * 1000 */
 
 /* Simgeler */
 void gfx_icon(canvas_t *c, int x, int y, int size, int kind);
+void gfx_icon_image(canvas_t *c, int x, int y, int size, const uint32_t *argb, int w, int h);   /* 0xAARRGGBB */
 void gfx_icon_folder(canvas_t *c, int x, int y, int size);
 void gfx_icon_file(canvas_t *c, int x, int y, int size);

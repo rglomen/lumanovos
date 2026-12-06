@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
-"""LumanovOS Linux tabani: Debian 13 (trixie) cekirdegi + busybox + bizim kullanici alanimiz.
+"""LumanovOS Linux tabani: Debian 13 (trixie) cekirdegi + Debian kok sistemi + bizim masaustumuz.
 
-Kullanim: python3 lnx/hazirla.py [ek_dosya_dizini]      (make lnx)
+Kullanim: python3 lnx/hazirla.py [--iso] [ek_dosya_dizini]      (make lnx / make lnx-iso)
+
+Acilis iki asamalidir: initramfs (busybox, lnx/init) acilis ortamini bulur, Debian kok sistemini
+(lumanov.sfs: apt, Brave, VS Code; lnx/kokfs.py) LumanovOS katmaniyla (masaustu, uygulamalar)
+birlestirip ona gecer (lnx/init2). Kurulu sistemde yazilabilir ust katman veri bolumundedir.
 
 Cekirdek DERLENMEZ: Debian'in hazir cekirdegi (tum suruculer modul olarak) kullanilir.
 Bu betik macOS'ta da calisir; Linux sanal makinesi gerekmez:
@@ -112,6 +116,35 @@ def deb_extract(path, dest):
                         os.symlink(m.linkname, out)
 
 
+# initramfs'te yalnizca kok sistemi bulmak icin gerekenler (gerisi lumanov.sfs icinde, udev yukler)
+INITRD_MODULES = ["kernel/drivers/ata/*", "kernel/drivers/scsi/*", "kernel/drivers/nvme/*", "kernel/drivers/usb/*",
+                  "kernel/drivers/mmc/*", "kernel/drivers/block/*", "kernel/drivers/virtio/*", "kernel/drivers/cdrom/*",
+                  "kernel/drivers/hid/*", "kernel/drivers/input/*", "kernel/drivers/pci/*", "kernel/drivers/md/*",
+                  "kernel/drivers/message/*", "kernel/drivers/firmware/*", "kernel/fs/*", "kernel/lib/*",
+                  "kernel/crypto/*", "kernel/arch/*"]
+
+
+def initrd_moduller(moddir, kver):
+    out = os.path.join(OUT, "initrd-moduller", kver)
+    mark = os.path.join(out, ".tamam")
+    if os.path.exists(mark):
+        return os.path.dirname(out)
+    shutil.rmtree(os.path.dirname(out), ignore_errors=True)
+    for d, _, fs in os.walk(moddir):
+        for f in fs:
+            rel = os.path.relpath(os.path.join(d, f), moddir)
+            if f.endswith(".ko.xz") and not any(fnmatch.fnmatch(rel, pat) for pat in INITRD_MODULES):
+                continue
+            if f.startswith("modules.") and not f.endswith((".builtin", ".order", ".builtin.modinfo")):
+                continue
+            os.makedirs(os.path.join(out, os.path.dirname(rel)), exist_ok=True)
+            shutil.copy(os.path.join(d, f), os.path.join(out, rel))
+    n = depmod(out)
+    open(mark, "w").close()
+    print("  initrd: %d modul" % n)
+    return os.path.dirname(out)
+
+
 def modinfo(data):
     """ELF64 .ko icindeki .modinfo anahtarlari"""
     shoff = struct.unpack_from("<Q", data, 0x28)[0]
@@ -165,37 +198,7 @@ def depmod(moddir):
     return len(mods)
 
 
-SETUID = ("bin/sudo",)
-
-
-def hesap_dosyalari():
-    """/etc/passwd, /etc/group, /etc/shadow: root kilitli, yoneticiler sudo grubunda"""
-    users = []
-    for l in open(os.path.join(ROOT, "rootfs", "etc", "kullanicilar"), encoding="utf-8"):
-        f = l.rstrip("\n").split(":")
-        if len(f) == 5 and f[0] and not f[0].startswith("#") and int(f[1]) >= 1000:
-            users.append((f[0], int(f[1]), f[2], f[3], f[4] == "1"))
-    pw = {}
-    pp = os.path.join(ROOT, "rootfs", "etc", "parolalar")
-    if os.path.exists(pp):
-        for l in open(pp, encoding="utf-8"):
-            f = l.rstrip("\n").split(":")
-            if len(f) == 3:
-                pw[f[0]] = "$lum$%s$%s" % (f[1], f[2]) if f[2] else ""
-    gun = 20000
-    passwd = "root:x:0:0:root:/root:/bin/sh\nnobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n"
-    shadow = "root:*:%d:0:99999:7:::\nnobody:*:%d:0:99999:7:::\n" % (gun, gun)
-    for ad, uid, ev, tam, yon in users:
-        passwd += "%s:x:%d:%d:%s,,,:%s:/bin/sh\n" % (ad, uid, uid, tam, ev)
-        shadow += "%s:%s:%d:0:99999:7:::\n" % (ad, pw.get(ad, ""), gun)
-    hepsi = ",".join(u[0] for u in users)
-    yon = ",".join(u[0] for u in users if u[4])
-    group = ("root:x:0:\nsudo:x:27:%s\naudio:x:29:%s\nvideo:x:44:%s\nplugdev:x:46:%s\nshadow:x:42:\n"
-             "users:x:100:%s\nnetdev:x:108:%s\nnogroup:x:65534:\n") % (yon, hepsi, hepsi, hepsi, hepsi, hepsi)
-    for ad, uid, *_ in users:
-        group += "%s:x:%d:\n" % (ad, uid)
-    return [("passwd", passwd.encode(), 0o644, 0), ("group", group.encode(), 0o644, 0),
-            ("shadow", shadow.encode(), 0o640, 42)]
+SETUID = ()
 
 
 class Cpio:
@@ -203,6 +206,7 @@ class Cpio:
         self.buf = io.BytesIO()
         self.ino = 1
         self.dirs = set()
+        self.dirs_owned = set()
 
     def _hdr(self, name, mode, size, nlink=1, uid=0, gid=0):
         name_b = name.encode() + b"\0"
@@ -236,13 +240,16 @@ class Cpio:
         self._hdr(path, stat.S_IFLNK | 0o777, len(t))
         self._data(t)
 
-    def tree(self, src, dst="/", skip=()):
+    def tree(self, src, dst="/", skip=(), uid=0, gid=0):
         for d, dirs, fs in os.walk(src):
             dirs.sort()
             rel = os.path.relpath(d, src)
             base = os.path.normpath(os.path.join(dst, rel)).strip("/")
             if base and base != ".":
                 self.mkdir(base)
+                if uid and base not in self.dirs_owned:            # ev dizini: kullaniciya ait klasorler
+                    self.dirs_owned.add(base)
+                    self._hdr(base, stat.S_IFDIR | 0o755, 0, 2, uid, gid)
             for f in sorted(fs):
                 p = os.path.join(d, f)
                 target = (base + "/" + f).strip("/") if base != "." else f
@@ -254,7 +261,7 @@ class Cpio:
                     mode = os.stat(p).st_mode & 0o7777
                     if target in SETUID:
                         mode = 0o4755                   # sudo: root olarak calisir, kendisi yetki denetler
-                    self.file(target, open(p, "rb").read(), mode)
+                    self.file(target, open(p, "rb").read(), mode, uid, gid)
 
     def finish(self):
         self._hdr("TRAILER!!!", 0, 0)
@@ -419,8 +426,8 @@ def firmware_dir():
     return out
 
 
-def iso_kok(kok, lim):
-    """ISO icerigi: /boot (cekirdek, initrd, Limine), /EFI, /sistem (Linux kutuphaneleri, Firefox)"""
+def iso_kok(kok, lim, sfs):
+    """ISO icerigi: /boot (cekirdek, initrd, Limine), /EFI, /sistem/lumanov.sfs (Debian kok sistemi)"""
     shutil.rmtree(kok, ignore_errors=True)
     os.makedirs(os.path.join(kok, "boot/limine"))
     os.makedirs(os.path.join(kok, "EFI/BOOT"))
@@ -436,38 +443,16 @@ def iso_kok(kok, lim):
     if ek:
         conf = conf.replace("cmdline: ", "cmdline: %s " % ek)
     open(os.path.join(kok, "boot/limine/limine.conf"), "w").write(conf)
-    # Linux kullanici alani kutuphaneleri (make linux): /usr altina; /lib zaten /usr/lib
+    # Debian kok sistemi (lnx/kokfs.py): /sistem/lumanov.sfs
     sis = os.path.join(kok, "sistem")
-    os.makedirs(os.path.join(sis, "usr/lib"))
+    os.makedirs(sis)
     open(os.path.join(sis, "LUMANOVOS"), "w").write("LumanovOS sistem ortami\n")
-    rf = os.path.join(ROOT, "rootfs")
-    n = 0
-    for line in open(os.path.join(ROOT, "tools/linux-dosyalari.txt")):
-        if line.startswith("#") or not line.strip():
-            continue
-        rel = line.split()[0]
-        src = os.path.join(rf, rel)
-        if not os.path.exists(src):
-            continue
-        dst_rel = "usr/lib/" + rel[4:] if rel.startswith("lib/") else "usr/sbin/" + rel[5:] if rel.startswith("sbin/") else rel
-        dst = os.path.join(sis, dst_rel)
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        shutil.copy(src, dst)
-        if rel.endswith(".so") or ".so." in rel or "firefox-esr/firefox" in rel or rel.endswith("glxtest") or rel.endswith("vaapitest") \
-                or "sbin/" in rel:
-            os.chmod(dst, 0o755)
-        n += 1
-    # donanim yazilimi: /usr/lib/firmware (= /lib/firmware)
-    fw = firmware_dir()
-    shutil.copytree(fw, os.path.join(sis, "usr/lib/firmware"), ignore=shutil.ignore_patterns(".tamam*"), dirs_exist_ok=True)
-    # depoda tutulan Firefox ayarlari ve ICU verisi
-    for rel in ("usr/lib/firefox-esr/browser/defaults/preferences/lumanov.js",
-                "usr/lib/firefox-esr/distribution/policies.json", "usr/share/icu/74.2/icudt74l.dat"):
-        src = os.path.join(rf, rel)
-        if os.path.exists(src):
-            os.makedirs(os.path.dirname(os.path.join(sis, rel)), exist_ok=True)
-            shutil.copy(src, os.path.join(sis, rel))
-    return n
+    dst = os.path.join(sis, "lumanov.sfs")
+    try:
+        os.link(sfs, dst)
+    except OSError:
+        shutil.copy(sfs, dst)
+    return os.path.getsize(dst)
 
 
 def main():
@@ -498,58 +483,48 @@ def main():
     shutil.copy(os.path.join(stage, "boot", "vmlinuz-" + kver), os.path.join(OUT, "vmlinuz"))
 
     c = Cpio()
-    for d in ("proc", "sys", "dev", "tmp", "run", "root", "etc", "bin", "sbin", "mnt"):
+    for d in ("proc", "sys", "dev", "tmp", "run", "etc", "bin", "sbin", "mnt"):
         c.mkdir(d)
-    # busybox /usr/bin'de: /bin bizim programlarimiz (sh, ls, ... ayni adlar)
+    # 1. asama (initramfs): busybox + kok sistemi bulmak icin suruculer
     c.file("usr/bin/busybox", open(os.path.join(stage, "usr/bin/busybox"), "rb").read(), 0o755)
     for a in BUSYBOX_APPLETS:
         c.symlink("usr/bin/" + a, "busybox")
-    c.symlink("sbin/mdev", "../usr/bin/busybox")
-    c.symlink("sbin/findfs", "../usr/bin/busybox")
-    c.symlink("sbin/mke2fs", "../usr/bin/busybox")
-    c.symlink("sbin/mkdosfs", "../usr/bin/busybox")
-    c.symlink("sbin/losetup", "../usr/bin/busybox")
-    c.symlink("sbin/fdisk", "../usr/bin/busybox")
-    c.symlink("sbin/modprobe", "../usr/bin/busybox")
+    for a in ("findfs", "losetup", "modprobe"):
+        c.symlink("sbin/" + a, "../usr/bin/busybox")
     c.symlink("lib", "usr/lib")
-    c.tree(os.path.join(stage, "usr/lib/modules"), "usr/lib/modules")
+    c.tree(initrd_moduller(os.path.join(stage, "usr/lib/modules", kver), kver), "usr/lib/modules")
     c.file("init", open(os.path.join(ROOT, "lnx", "init"), "rb").read(), 0o755)
-    c.file("etc/udhcpc.sh", open(os.path.join(ROOT, "lnx", "udhcpc.sh"), "rb").read(), 0o755)
-    c.file("etc/oturum.sh", open(os.path.join(ROOT, "lnx", "oturum.sh"), "rb").read(), 0o755)
-    c.file("etc/wifi.sh", open(os.path.join(ROOT, "lnx", "wifi.sh"), "rb").read(), 0o755)
-    c.file("etc/wifi-olay.sh", open(os.path.join(ROOT, "lnx", "wifi-olay.sh"), "rb").read(), 0o755)
-    c.file("etc/mdev.conf", b"""$MODALIAS=.* 0:0 660 @modprobe -q -b "$MODALIAS"
-null 0:0 666
-zero 0:0 666
-full 0:0 666
-random 0:0 666
-urandom 0:0 666
-tty 0:0 666
-ptmx 0:0 666
-fuse 0:0 666
-kvm 0:0 660
-snd/.* 0:29 660
-dri/.* 0:44 660
-""")
-    c.file("etc/profile", b'export PATH=/bin:/usr/bin:/sbin\nPS1="\\u@\\h:\\w\\$ "\n')
-    c.file("etc/hostname", b"lumanov\n")
-    # bizim sistemimiz: /etc, /home, yazi tipleri (rootfs/), programlar (ek dizin)
-    # kullanicilar: standart Linux dosyalari (rootfs/etc/kullanicilar + parolalar'dan uretilir)
-    for name, data, mode, gid in hesap_dosyalari():
-        c.file("etc/" + name, data, mode, 0, gid)
-    c._hdr("root", stat.S_IFDIR | 0o700, 0, 2)
-    c.dirs.add("root")
-    c.tree(os.path.join(ROOT, "rootfs", "etc"), "etc", skip=("etc/kullanicilar", "etc/parolalar"))
-    c.tree(os.path.join(ROOT, "rootfs", "home"), "home")
-    c.tree(os.path.join(ROOT, "rootfs", "usr/share/fonts"), "usr/share/fonts")
-    c.tree(os.path.join(ROOT, "rootfs", "usr/share/lumanov"), "usr/share/lumanov")    # dil dosyalari
+    # LumanovOS katmani: 1. asama bunu RAM'e kopyalayip Debian'in ustune koyar (/lumanov-katman -> /)
+    K = "lumanov-katman/"
+    L = K + "usr/lib/lumanov/"
+    for d in ("dev", "proc", "sys", "run", "tmp", "mnt", "media", "veri"):
+        c.mkdir(K + d)
+    c.file(L + "busybox", open(os.path.join(stage, "usr/bin/busybox"), "rb").read(), 0o755)
+    for f in ("init2", "oturum.sh", "udhcpc.sh", "wifi.sh", "wifi-olay.sh"):
+        c.file(L + f, open(os.path.join(ROOT, "lnx", f), "rb").read(), 0o755)
+    if extra and os.path.isdir(os.path.join(extra, "bin")):
+        c.tree(os.path.join(extra, "bin"), L + "bin", skip=(L + "bin/sudo", L + "bin/firefox"))
+    c.tree(os.path.join(ROOT, "rootfs", "usr/share/lumanov"), K + "usr/share/lumanov")    # dil dosyalari
     font = vga_font(pk)
     if font:
-        c.file("usr/share/lumanov/vgafont.bin", font)
+        c.file(K + "usr/share/lumanov/vgafont.bin", font)
     else:
         print("  UYARI: vgafont.bin uretilemedi")
-    if extra and os.path.isdir(extra):
-        c.tree(extra, "/")
+    droid = os.path.join(ROOT, "rootfs", "usr/share/fonts/droid")
+    if os.path.isdir(droid):                                   # CJK yedek yazi tipi (Brave, VS Code)
+        c.tree(droid, K + "usr/local/share/fonts/droid")
+    ETC_ATLA = ("kullanicilar", "parolalar", "machine-id", "fonts", "ssl")
+    etc = os.path.join(ROOT, "rootfs", "etc")
+    for f in sorted(os.listdir(etc)):
+        if f in ETC_ATLA:
+            continue
+        if os.path.isdir(os.path.join(etc, f)):
+            c.tree(os.path.join(etc, f), K + "etc/" + f)
+        else:
+            c.file(K + "etc/" + f, open(os.path.join(etc, f), "rb").read(), 0o644)
+    c.tree(os.path.join(ROOT, "rootfs", "home"), K + "home", uid=1000, gid=1000)
+    # Terminal: LumanovOS komutlari (lsdev, ag, kablosuz, paylas...) Debian'inkilerden sonra aranir
+    c.file(K + "etc/profile.d/lumanov.sh", b'case ":$PATH:" in *:/usr/lib/lumanov/bin:*) ;; *) PATH="$PATH:/usr/lib/lumanov/bin" ;; esac\n')
     data = c.finish()
     with open(os.path.join(OUT, "initrd.img"), "wb") as f:
         f.write(gzip.compress(data, 6))
@@ -558,13 +533,15 @@ dri/.* 0:44 660
     if make_iso:
         lim = limine_files()
         kok = os.path.join(OUT, "iso-kok")
-        n = iso_kok(kok, lim)
+        import kokfs
+        sfs = kokfs.kokfs(stage, kver, firmware_dir())
+        n = iso_kok(kok, lim, sfs)
         sys.path.insert(0, os.path.join(ROOT, "lnx"))
         from iso import iso_yaz
         out = os.path.join(ROOT, "build", "LumanovOS-linux.iso")
         size = iso_yaz(out, kok, "boot/limine/limine-bios-cd.bin", "boot/limine/limine-uefi-cd.bin",
                        os.path.join(lim, "limine-bios-hdd.h"))
-        print("  ISO  build/LumanovOS-linux.iso (%d MB, BIOS + UEFI, %d Linux dosyasi)" % (size >> 20, n))
+        print("  ISO  build/LumanovOS-linux.iso (%d MB, BIOS + UEFI, Debian kok sistemi %d MB)" % (size >> 20, n >> 20))
 
 
 if __name__ == "__main__":

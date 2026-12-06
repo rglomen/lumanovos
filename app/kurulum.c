@@ -232,14 +232,15 @@ static void copy_text(char *t, size_t n) {
 /* ---------------------------------------------------------------- Linux tabani
  *  Disk duzeni (MBR):
  *    1. bolum  FAT32, ESP (0xEF, etkin), 512 MB - 2 GB: Limine, cekirdek, initrd
- *    2. bolum  ext2 "LUMANOV-VERI": sistem/usr (Firefox, kutuphaneler), kalici /home ve /etc
+ *    2. bolum  ext4 "LUMANOV-VERI": sistem/lumanov.sfs (Debian kok sistemi), kok/ust (apt ile kurulanlar,
+ *              /etc degisiklikleri: overlay ust katmani) ve /home
  *    3. bolum  (istege bagli) takas "LUMANOV-TAKAS", diskin sonunda
  *  Kaynak: acilis ortami (/media/sistem: CD ya da USB). Dosyalar parca parca kopyalanir.
- *  Secilen dil, bolge ve kullanici kurulu sistemin kalici /etc'sine (/veri/etc-ust) ve
+ *  Secilen dil, bolge ve kullanici kurulu sistemin kalici /etc'sine (/veri/kok/ust/etc) ve
  *  /home'una (/veri/home) yazilir: ilk acilista hazirdir. */
 #define ORTAM "/media/sistem"
 #define HEDEF "/mnt/hedef"
-#define HEDEF_VERI "/mnt/veri"              /* sistem/usr (kutuphaneler, Firefox) ext2'ye: overlayfs FAT'i kabul etmez */
+#define HEDEF_VERI "/mnt/veri"              /* sistem/ ve ust katman ext4'e: overlayfs FAT'i kabul etmez */
 static struct { char path[160]; uint64_t size; bool dir; } *flist;
 static int nfiles, cur_file, phase;
 static uint64_t total_bytes, done_bytes, cur_off;
@@ -345,7 +346,7 @@ static void scan(void) {
     for (int i = 0; i < ndev; i++) {
         struct lum_blkinfo *d = &devs[i];
         if (!d->kind || d->is_part || d->is_root) continue;
-        if (d->sectors < (uint64_t)3 * 1024 * 2048) continue;    /* en az 3 GB */
+        if (d->sectors < (uint64_t)8 * 1024 * 2048) continue;    /* en az 8 GB (sistem ~1 GB + uygulamalar) */
         if (is_medium(d->name)) continue;                        /* acilis ortaminin diski listelenmez */
         cand[ncand++] = i;
     }
@@ -404,15 +405,15 @@ static bool start_install(void) {
     bio(1, cand[sel], p1_start, 2048, buf);
     bio(1, cand[sel], p2_start, 2048, buf);
     if (p3_size) bio(1, cand[sel], p3_start, 2048, buf);
-    char *rr[] = {"/usr/bin/blockdev", "--rereadpt", hedef_dev, 0};
+    char *rr[] = {"/usr/sbin/blockdev", "--rereadpt", hedef_dev, 0};
     run(rr);
     sleep_ms(1500);                                             /* cekirdek yeni bolumleri olustursun */
-    char *mk1[] = {"/sbin/mkdosfs", "-F", "32", "-n", "LUMANOV", part1, 0};
+    char *mk1[] = {"/usr/sbin/mkfs.fat", "-F", "32", "-n", "LUMANOV", part1, 0};
     if (run(mk1) != 0) return fail(_("FAT32 bölümü biçimlendirilemedi."));
-    char *mk2[] = {"/sbin/mke2fs", "-q", "-L", "LUMANOV-VERI", part2, 0};
-    if (run(mk2) != 0) return fail(_("Veri bölümü (ext2) biçimlendirilemedi."));
+    char *mk2[] = {"/usr/sbin/mkfs.ext4", "-q", "-F", "-L", "LUMANOV-VERI", part2, 0};
+    if (run(mk2) != 0) return fail(_("Veri bölümü (ext4) biçimlendirilemedi."));
     if (p3_size) {
-        char *mk3[] = {"/usr/bin/mkswap", "-L", "LUMANOV-TAKAS", part3, 0};
+        char *mk3[] = {"/usr/sbin/mkswap", "-L", "LUMANOV-TAKAS", part3, 0};
         if (run(mk3) != 0) return fail(_("Takas alanı hazırlanamadı."));
     }
     mkdir("/mnt");
@@ -435,8 +436,8 @@ static bool copy_some(void) {
     while (budget && cur_file < nfiles) {
         char src2[256], dst[256];
         snprintf(src2, sizeof src2, ORTAM "/%s", flist[cur_file].path);
-        /* sistem/usr/... -> veri bolumu, digerleri -> FAT sistem bolumu */
-        if (!strncmp(flist[cur_file].path, "sistem/usr", 10)) snprintf(dst, sizeof dst, HEDEF_VERI "/%s", flist[cur_file].path);
+        /* sistem/ (Debian kok sistemi lumanov.sfs) -> veri bolumu (ext4), digerleri (cekirdek, Limine) -> FAT */
+        if (!strncmp(flist[cur_file].path, "sistem", 6)) snprintf(dst, sizeof dst, HEDEF_VERI "/%s", flist[cur_file].path);
         else snprintf(dst, sizeof dst, HEDEF "/%s", flist[cur_file].path);
         if (flist[cur_file].dir) { mkdir(dst); cur_file++; continue; }
         if (in_fd < 0) {
@@ -457,7 +458,7 @@ static bool copy_some(void) {
         budget -= (uint64_t)n < budget ? (uint64_t)n : budget;
         if (n == 0) {
             close(in_fd); close(out_fd); in_fd = out_fd = -1;
-            struct lum_stat st;                                 /* calistirma izni korunur (Firefox, kutuphaneler) */
+            struct lum_stat st;                                 /* calistirma izni korunur */
             if (stat(src2, &st) == 0 && (st.mode & 0111)) chmod(dst, (int)(st.mode & 0777));
             cur_file++;
         }
@@ -476,36 +477,106 @@ static bool put_file(const char *path, const char *data, int mode, int uid, int 
     return w == (long)strlen(data);
 }
 
+/* canli sistemin hesap dosyasini kurulu sisteme uyarla: canli "lumanov" kullanicisi cikar,
+ * yeni kullanici eklenir ve yonetici gruplarina girer (Debian sistem hesaplari korunur) */
+static const char *const user_groups_[] = {"sudo", "audio", "video", "plugdev", "netdev", "render", "input", "users", 0};
+static bool in_groups(const char *g, size_t n) {
+    for (int i = 0; user_groups_[i]; i++) if (strlen(user_groups_[i]) == n && !strncmp(user_groups_[i], g, n)) return true;
+    return false;
+}
+static bool adapt_file(const char *src, const char *dst, int kind, const char *u, const char *extra, int mode, int gid) {
+    /* kind: 0 passwd/shadow (satir eleme), 1 group, 2 gshadow (uye alani 4.) */
+    static char in[32768], out[40960];
+    int fd = open(src, O_RDONLY);
+    if (fd < 0) return false;
+    long n = read(fd, in, sizeof in - 1);
+    close(fd);
+    if (n <= 0) return false;
+    in[n] = 0;
+    size_t o = 0;
+    for (char *l = in; l && *l;) {
+        char *e = strchr(l, '\n');
+        if (e) *e = 0;
+        bool drop = !strncmp(l, "lumanov:", 8) || (!strncmp(l, u, strlen(u)) && l[strlen(u)] == ':');
+        if (!drop && *l) {
+            if (kind == 0) o += (size_t)snprintf(out + o, sizeof out - o, "%s\n", l);
+            else {
+                /* uye listesi: son alan; "lumanov" cikar, gerekirse yeni kullanici eklenir */
+                char *last = strrchr(l, ':');
+                size_t gl = (size_t)(strchr(l, ':') - l);
+                o += (size_t)snprintf(out + o, sizeof out - o, "%.*s", (int)(last - l + 1), l);
+                bool first = true;
+                for (char *m = last + 1; *m;) {
+                    char *c = strchr(m, ',');
+                    size_t ml = c ? (size_t)(c - m) : strlen(m);
+                    if (ml && !(ml == 7 && !strncmp(m, "lumanov", 7)) && !(ml == strlen(u) && !strncmp(m, u, ml))) {
+                        o += (size_t)snprintf(out + o, sizeof out - o, "%s%.*s", first ? "" : ",", (int)ml, m);
+                        first = false;
+                    }
+                    m = c ? c + 1 : m + ml;
+                }
+                if (in_groups(l, gl)) o += (size_t)snprintf(out + o, sizeof out - o, "%s%s", first ? "" : ",", u);
+                o += (size_t)snprintf(out + o, sizeof out - o, "\n");
+            }
+        }
+        if (o >= sizeof out - 256) return false;
+        l = e ? e + 1 : 0;
+    }
+    o += (size_t)snprintf(out + o, sizeof out - o, "%s", extra);
+    out[o] = 0;
+    bool ok = put_file(dst, out, mode, 0, gid);
+    memset(in, 0, sizeof in);
+    memset(out, 0, sizeof out);
+    return ok;
+}
+
 static bool write_config(void) {
     static char b[8192];
     const char *u = f_user.text, *full = f_full.text[0] ? f_full.text : f_user.text;
-    const char *E = HEDEF_VERI "/etc-ust";
+    /* kurulu sistemin kok dosya sistemi: lumanov.sfs (salt okunur) + /veri/kok/ust (degisiklikler, apt ile kurulanlar) */
+    const char *E = HEDEF_VERI "/kok/ust/etc";
     char p[200];
+    mkdir(HEDEF_VERI "/kok");
+    mkdir(HEDEF_VERI "/kok/ust");
+    mkdir(HEDEF_VERI "/kok/is");
     mkdir(E);
-    mkdir(HEDEF_VERI "/etc-is");
+    chmod(E, 0755);
     mkdir(HEDEF_VERI "/home");
-    mkdir(HEDEF_VERI "/root");
-    chmod(HEDEF_VERI "/root", 0700);
     /* hesaplar: root kilitli, yeni kullanici yonetici (sudo) ve standart gruplarda */
-    snprintf(b, sizeof b, "root:x:0:0:root:/root:/bin/sh\nnobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n"
-             "%s:x:1000:1000:%s,,,:/home/%s:/bin/sh\n", u, full, u);
+    snprintf(b, sizeof b, "%s:x:1000:1000:%s,,,:/home/%s:/bin/bash\n", u, full, u);
     snprintf(p, sizeof p, "%s/passwd", E);
-    if (!put_file(p, b, 0644, 0, 0)) return fail(_("Kullanıcı hesabı yazılamadı."));
-    snprintf(b, sizeof b, "root:x:0:\nsudo:x:27:%s\naudio:x:29:%s\nvideo:x:44:%s\nplugdev:x:46:%s\nshadow:x:42:\n"
-             "users:x:100:%s\nnetdev:x:108:%s\nnogroup:x:65534:\n%s:x:1000:\n", u, u, u, u, u, u, u);
+    if (!adapt_file("/etc/passwd", p, 0, u, b, 0644, 0)) return fail(_("Kullanıcı hesabı yazılamadı."));
+    snprintf(b, sizeof b, "%s:x:1000:\n", u);
     snprintf(p, sizeof p, "%s/group", E);
-    put_file(p, b, 0644, 0, 0);
+    if (!adapt_file("/etc/group", p, 1, u, b, 0644, 0)) return fail(_("Kullanıcı hesabı yazılamadı."));
+    snprintf(b, sizeof b, "%s:!::\n", u);
+    snprintf(p, sizeof p, "%s/gshadow", E);
+    adapt_file("/etc/gshadow", p, 2, u, b, 0640, 42);
     char hash[160];
     if (user_hash_password(f_pw.text, hash, sizeof hash) < 0) return fail(_("Parola şifrelenemedi."));
     long days = (long)(time() / 86400);
-    snprintf(b, sizeof b, "root:*:%ld:0:99999:7:::\nnobody:*:%ld:0:99999:7:::\n%s:%s:%ld:0:99999:7:::\n", days, days, u, hash, days);
+    snprintf(b, sizeof b, "%s:%s:%ld:0:99999:7:::\n", u, hash, days);
     memset(hash, 0, sizeof hash);
     snprintf(p, sizeof p, "%s/shadow", E);
-    put_file(p, b, 0640, 0, 42);
+    if (!adapt_file("/etc/shadow", p, 0, u, b, 0640, 42)) { memset(b, 0, sizeof b); return fail(_("Parola yazılamadı.")); }
     memset(b, 0, sizeof b);
+    mkdir(HEDEF_VERI "/kok/ust/etc/default");
+    snprintf(b, sizeof b, "LANG=%s\n", locale_of(diller[lang].kod));
+    snprintf(p, sizeof p, "%s/default/locale", E);
+    put_file(p, b, 0644, 0, 0);
+    {   /* saat dilimi: Debian /etc/localtime baglantisi */
+        char zt[160];
+        snprintf(zt, sizeof zt, "/usr/share/zoneinfo/%s", tzs[tz_sel].zone);
+        snprintf(p, sizeof p, "%s/localtime", E);
+        char *ln[] = {"/usr/bin/ln", "-sf", zt, p, 0};
+        run(ln);
+    }
     /* bilgisayar adi, dil, bolge, klavye */
     snprintf(b, sizeof b, "%s\n", f_host.text);
     snprintf(p, sizeof p, "%s/hostname", E);
+    put_file(p, b, 0644, 0, 0);
+    snprintf(b, sizeof b, "127.0.0.1\tlocalhost\n127.0.1.1\t%s\n::1\t\tlocalhost ip6-localhost ip6-loopback\n", f_host.text);
+    snprintf(p, sizeof p, "%s/hosts", E);
     put_file(p, b, 0644, 0, 0);
     snprintf(b, sizeof b, "LANG=%s\n", locale_of(diller[lang].kod));
     snprintf(p, sizeof p, "%s/locale.conf", E);
@@ -530,6 +601,16 @@ static bool write_config(void) {
     }
     snprintf(p, sizeof p, "%s/hosgeldin.txt", home);
     clone("/home/lumanov/hosgeldin.txt", p);
+    lx_chown_gid(p, 1000, 1000);
+    /* uygulama varsayilanlari (VS Code: sistem pencere cercevesi, telemetri kapali) */
+    static const char *const cfgd[] = {"/.config", "/.config/Code", "/.config/Code/User", 0};
+    for (int i = 0; cfgd[i]; i++) {
+        snprintf(p, sizeof p, "%s%s", home, cfgd[i]);
+        mkdir(p);
+        lx_chown_gid(p, 1000, 1000);
+    }
+    snprintf(p, sizeof p, "%s/.config/Code/User/settings.json", home);
+    clone("/home/lumanov/.config/Code/User/settings.json", p);
     lx_chown_gid(p, 1000, 1000);
     snprintf(b, sizeof b, "duvarkagidi=1\nsaat24=%d\nklavye_us=%d\n", clock24, kbd_us);
     snprintf(p, sizeof p, "%s/.ayarlar", home);
@@ -890,7 +971,7 @@ static void draw(window_t *w) {
             gfx_text_scaled(c, r.x + 16, r.y + 12, diller[i].ad, UI_TEXT, 2);
             gfx_text(c, r.x + 16, r.y + 48, locale_of(diller[i].kod), UI_DIM);
         }
-        para(c, CX0, 380, CW, _("Seçilen dil kurulum boyunca ve kurulu sistemde (masaüstü, uygulamalar, Firefox) kullanılır; "
+        para(c, CX0, 380, CW, _("Seçilen dil kurulum boyunca ve kurulu sistemde (masaüstü, uygulamalar, Brave) kullanılır; "
                                "sonra Sistem Ayarları > Genel'den değiştirilebilir."), UI_DIM);
 #else
         para(c, CX0, 220, CW, _("Gereken: en az 512 MB disk. Disk ne kadar büyükse (16 GB'a kadar) o kadar boş yer kalır."), UI_DIM);
@@ -928,7 +1009,7 @@ static void draw(window_t *w) {
 #endif
     case S_DISK:
         heading(c, _("Disk"), _("LumanovOS hangi diske kurulsun?"));
-        if (!ncand) para(c, CX0, 120, CW, _("Uygun disk bulunamadı. En az 3 GB'lık bir disk takıp (sanal makinede SATA ya da IDE disk ekleyip) yeniden dene."), UI_RED);
+        if (!ncand) para(c, CX0, 120, CW, _("Uygun disk bulunamadı. En az 8 GB'lık bir disk takıp (sanal makinede SATA ya da IDE disk ekleyip) yeniden dene."), UI_RED);
         for (int i = 0; i < ncand && i < 3; i++) {
             struct lum_blkinfo *d = &devs[cand[i]];
             rect_t r = disk_row(i);

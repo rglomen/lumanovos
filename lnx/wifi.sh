@@ -1,4 +1,4 @@
-#!/usr/bin/sh
+#!/bin/sh
 # Kablosuz aglar: her kablosuz arayuz icin wpa_supplicant + DHCP.
 # init acilista ve gec takilan kartlar icin (USB) cagirir; pencere sunucusu da
 # Ayarlar > Ag acilinca cagirir (ROOTOP_WIFI). Kayitli aglar wpa_supplicant.conf'ta
@@ -20,6 +20,6 @@ for d in /sys/class/net/*; do
     ip link set "$n" up 2>/dev/null
     /usr/sbin/wpa_supplicant -B -i "$n" -c $CONF -D nl80211,wext -P "/run/wpa-$n.pid" >/dev/null 2>&1 || continue
     # baglanti kurulunca DHCP'yi yenile (wpa_cli olay betigi)
-    /usr/sbin/wpa_cli -B -i "$n" -p /run/wpa_supplicant -a /etc/wifi-olay.sh >/dev/null 2>&1
-    [ -f "/run/udhcpc-$n.pid" ] || udhcpc -b -i "$n" -s /etc/udhcpc.sh -p "/run/udhcpc-$n.pid" >/dev/null 2>&1
+    /usr/sbin/wpa_cli -B -i "$n" -p /run/wpa_supplicant -a /usr/lib/lumanov/wifi-olay.sh >/dev/null 2>&1
+    [ -f "/run/udhcpc-$n.pid" ] || /usr/lib/lumanov/busybox udhcpc -b -i "$n" -s /usr/lib/lumanov/udhcpc.sh -p "/run/udhcpc-$n.pid" >/dev/null 2>&1
 done

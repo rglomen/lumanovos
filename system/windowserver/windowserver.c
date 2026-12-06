@@ -108,27 +108,48 @@ struct raw { uint8_t type, abs; int16_t dx, dy, dz; uint8_t buttons; uint32_t ke
 enum { RAW_MOUSE = 1, RAW_KEY };
 
 /* ------------------------------------------------------------ uygulamalar */
-struct app { const char *label, *proc, *path; int icon; };
-static const struct app apps[] = {
-    {N_("Dosyalar"),         "dosyalar",   "/bin/dosyalar",   ICON_FILES},
-    {N_("Firefox"),          "firefox",    "/bin/firefox",    ICON_FIREFOX},
-    {N_("Terminal"),         "terminal",   "/bin/terminal",   ICON_TERMINAL},
-    {N_("Not Defteri"),      "notdefteri", "/bin/notdefteri", ICON_NOTES},
-    {N_("Resimler"),         "resimler",   "/bin/resimler",   ICON_PHOTOS},
-    {N_("Videolar"),         "videolar",   "/bin/videolar",   ICON_VIDEO},
-    {N_("Hesap Makinesi"),   "hesap",      "/bin/hesap",      ICON_CALC},
-    {N_("Sistem İzleyici"),  "izleyici",   "/bin/izleyici",   ICON_MONITOR},
-    {N_("Sistem Ayarları"),  "ayarlar",    "/bin/ayarlar",    ICON_SETTINGS},
-    {N_("Hakkında"),         "hakkinda",   "/bin/hakkinda",   ICON_ABOUT},
-    {N_("LumanovOS Kurulum"), "kurulum",   "/bin/kurulum",    ICON_DISK},
+/* Yerlesik uygulamalarimiz + kurulu Linux uygulamalari (/usr/share/applications altindaki .desktop dosyalari:
+ * apt ile kurulanlar, Brave, VS Code...). Harici uygulamalarin simgesi PNG/SVG'den yuklenir. */
+struct app {
+    const char *label, *proc, *path;
+    int icon;
+    const char *match;              /* X11 penceresi basliginda gecen ad (or. "Brave") */
+    char **argv;                    /* harici: Exec satiri (%U gibi alan kodlari atilmis) */
+    uint32_t *img;                  /* harici: simge (ARGB) */
+    int iw, ih;
+    char id[48];                    /* harici: masaustu dosyasi adi (uzantisiz) */
 };
-#define APP_N ((int)ARRAY_SIZE(apps))
-enum { APP_FILES, APP_FIREFOX, APP_TERMINAL, APP_NOTES, APP_PHOTOS, APP_VIDEO, APP_CALC, APP_MONITOR, APP_SETTINGS, APP_ABOUT, APP_INSTALL };
-#define DOCK_APPS 9                 /* cekmece + 8 uygulama + ayirici + cop kutusu */
+#define APP_MAX 128
+#define APP(l, p, i) {.label = l, .proc = p, .path = LUM_BIN p, .icon = i}
+static struct app apps[APP_MAX] = {
+    APP(N_("Dosyalar"), "dosyalar", ICON_FILES),
+    APP(N_("Terminal"), "terminal", ICON_TERMINAL),
+    APP(N_("Not Defteri"), "notdefteri", ICON_NOTES),
+    APP(N_("Resimler"), "resimler", ICON_PHOTOS),
+    APP(N_("Videolar"), "videolar", ICON_VIDEO),
+    APP(N_("Hesap Makinesi"), "hesap", ICON_CALC),
+    APP(N_("Sistem İzleyici"), "izleyici", ICON_MONITOR),
+    APP(N_("Sistem Ayarları"), "ayarlar", ICON_SETTINGS),
+    APP(N_("Hakkında"), "hakkinda", ICON_ABOUT),
+    APP(N_("LumanovOS Kurulum"), "kurulum", ICON_DISK),
+#ifndef LUM_LINUX
+    {.label = N_("Firefox"), .proc = "firefox", .path = LUM_BIN "firefox", .icon = ICON_FIREFOX, .match = "Firefox"},
+#endif
+};
+enum { APP_FILES, APP_TERMINAL, APP_NOTES, APP_PHOTOS, APP_VIDEO, APP_CALC, APP_MONITOR, APP_SETTINGS, APP_ABOUT, APP_INSTALL,
+       APP_BUILTIN };
+static int app_n = APP_BUILTIN
+#ifndef LUM_LINUX
+    + 1
+#endif
+    ;
+#define APP_N app_n
+#define DOCK_APPS 10                /* cekmece + 9 uygulama + ayirici + cop kutusu */
 #define DOCK_DRAWER (-1)
-/* dock yuvalari: apps[] indeksi; DOCK_DRAWER = uygulama cekmecesi (tum uygulamalar) */
-static const int dock_apps[DOCK_APPS] = {DOCK_DRAWER, APP_FILES, APP_FIREFOX, APP_TERMINAL, APP_NOTES,
-                                         APP_PHOTOS, APP_VIDEO, APP_MONITOR, APP_SETTINGS};
+/* dock yuvalari: apps[] indeksi; DOCK_DRAWER = uygulama cekmecesi (tum uygulamalar).
+ * 2 ve 3: tarayici ve kod duzenleyici (Brave, VS Code; kurulu degilse yerlesikler) */
+static int dock_apps[DOCK_APPS] = {DOCK_DRAWER, APP_FILES, APP_CALC, APP_CALC, APP_TERMINAL, APP_NOTES,
+                                   APP_PHOTOS, APP_VIDEO, APP_MONITOR, APP_SETTINGS};
 #define DOCK_N (DOCK_APPS + 1)
 #define DOCK_TRASH DOCK_APPS
 
@@ -208,7 +229,7 @@ static int mouse_fx, mouse_fy;                  /* imlec hizi icin kesirli kalan
 static uint64_t last_input;
 static char login_pw[32], login_msg[48];
 static int power_action = -1;       /* 0 kapat, 1 yeniden baslat */
-static struct { bool open; char q[48]; int sel; int res[APP_N], n; } spot;
+static struct { bool open; char q[48]; int sel; int res[APP_MAX], n; } spot;
 
 /* animasyon / canlilik */
 static uint32_t *animbuf, *fadebuf;
@@ -365,9 +386,9 @@ static void send_msg(int port, const void *data, int len) {
 }
 
 static bool win_matches_app(const struct window *w, int ai) {
-    if (!strcmp(w->app, apps[ai].proc)) return true;
-    if (ai == APP_FIREFOX && !strcmp(w->app, "xsunucu") &&
-        (strstr(w->title, "Firefox") || strstr(w->title, "Mozilla")))
+    if (!strcmp(w->app, apps[ai].proc) && strcmp(w->app, "xsunucu")) return true;
+    /* X11 uygulamalari xsunucu uzerinden gorunur: basliktan taninir ("Yeni Sekme - Brave") */
+    if (apps[ai].match && apps[ai].match[0] && !strcmp(w->app, "xsunucu") && strstr(w->title, apps[ai].match))
         return true;
     return false;
 }
@@ -547,19 +568,27 @@ static void sess_add(int pid) {
 static int x11_pid = -1;
 static void start_x11(void) {
     struct lum_stat st;
-    if (stat("/bin/xsunucu", &st) < 0) return;
+    if (stat(LUM_BIN "xsunucu", &st) < 0) return;
     if (x11_pid > 0) {
         struct lum_procinfo p[64];
         int n = ps(p, 64);
         for (int i = 0; i < n; i++) if (p[i].pid == x11_pid) return;
     }
     char *argv[] = {"xsunucu", 0};
-    x11_pid = spawn("/bin/xsunucu", argv, SPAWN_DETACH | SPAWN_AS_UID | session.uid << 16);
+    x11_pid = spawn(LUM_BIN "xsunucu", argv, SPAWN_DETACH | SPAWN_AS_UID | session.uid << 16);
     sess_add(x11_pid);
+#ifdef LUM_LINUX
+    /* oturum D-Bus'i (Brave, VS Code, GTK uygulamalari): /run/user/<uid>/bus */
+    if (stat("/usr/bin/dbus-daemon", &st) == 0) {
+        char addr[64];
+        snprintf(addr, sizeof addr, "--address=unix:path=/run/user/%d/bus", session.uid);
+        char *dargv[] = {"dbus-daemon", "--session", addr, "--nofork", "--nopidfile", "--syslog-only", 0};
+        sess_add(spawn("/usr/bin/dbus-daemon", dargv, SPAWN_DETACH | SPAWN_AS_UID | session.uid << 16));
+    }
+#endif
 }
 
-static void spawn_app(const char *path, const char *proc, const char *arg) {
-    char *argv[] = {(char *)proc, (char *)arg, 0};
+static void spawn_argv(const char *path, char *const *argv, const char *proc) {
     if (!in_session) return;
     chdir(session.home);                        /* uygulama kullanicinin ev dizininde baslar */
     /* canli modda kurulum sihirbazi disklere yazabilmek icin yonetici (root) olarak calisir */
@@ -571,14 +600,229 @@ static void spawn_app(const char *path, const char *proc, const char *arg) {
         if (dock_apps[i] >= 0 && !strcmp(apps[dock_apps[i]].proc, proc)) { bounce_t0[i] = ticks() | 1; add_dirty(dock_area()); }
 }
 
+static void spawn_app(const char *path, const char *proc, const char *arg) {
+    char *argv[] = {(char *)proc, (char *)arg, 0};
+    spawn_argv(path, argv, proc);
+}
+
 /* Uygulama aciksa one getir, degilse baslat */
 static void launch(int ai) {
     for (int k = nz - 1; k >= 0; k--) {
         struct window *w = &wins[zorder[k]];
         if (!w->popup && win_matches_app(w, ai)) { raise_win(zorder[k]); return; }
     }
-    spawn_app(apps[ai].path, apps[ai].proc, 0);
+    if (apps[ai].argv) spawn_argv(apps[ai].path, apps[ai].argv, apps[ai].proc);
+    else spawn_app(apps[ai].path, apps[ai].proc, 0);
 }
+
+/* ------------------------------------------------------------ kurulu Linux uygulamalari (.desktop) */
+static int app_builtin_n;
+static void lower_ascii(const char *s, char *o, size_t n);
+static int app_find(const char *id) {
+    for (int i = 0; i < app_n; i++)
+        if ((apps[i].id[0] && !strcmp(apps[i].id, id)) || (!apps[i].id[0] && !strcmp(apps[i].proc, id))) return i;
+    return -1;
+}
+
+static void dock_setup(void) {
+    static const char *const browsers[] = {"brave-browser", "com.brave.Browser", "firefox-esr", "firefox", "chromium", 0};
+    static const char *const editors[] = {"com.microsoft.VSCode", "code", "codium", "org.gnome.TextEditor", 0};
+    int b = -1, e = -1;
+    for (int i = 0; b < 0 && browsers[i]; i++) b = app_find(browsers[i]);
+    for (int i = 0; e < 0 && editors[i]; i++) e = app_find(editors[i]);
+    dock_apps[2] = b >= 0 ? b : APP_CALC;
+    dock_apps[3] = e >= 0 ? e : b >= 0 ? APP_CALC : APP_ABOUT;
+}
+
+#ifdef LUM_LINUX
+static char *xstrdup(const char *s) {
+    size_t n = strlen(s) + 1;
+    char *d = malloc(n);
+    if (d) memcpy(d, s, n);
+    return d;
+}
+
+/* simge onbellegi: ad -> resim (cekmece her acilista yeniden taranir, resimler yeniden cozulmez) */
+static struct { char name[96]; uint32_t *px; int dim; } icache[APP_MAX];
+static int icache_n;
+
+static uint32_t *icon_load(const char *name, int *dim) {
+    for (int i = 0; i < icache_n; i++)
+        if (!strcmp(icache[i].name, name)) { *dim = icache[i].dim; return icache[i].px; }
+    static const char *const fmt[] = {
+        "/usr/share/icons/hicolor/256x256/apps/%s.png", "/usr/share/icons/hicolor/128x128/apps/%s.png",
+        "/usr/share/icons/hicolor/512x512/apps/%s.png", "/usr/share/icons/hicolor/96x96/apps/%s.png",
+        "/usr/share/icons/hicolor/64x64/apps/%s.png", "/usr/share/icons/hicolor/48x48/apps/%s.png",
+        "/usr/share/pixmaps/%s.png", "/usr/share/icons/hicolor/scalable/apps/%s.svg", "/usr/share/pixmaps/%s.svg",
+        "/usr/share/icons/Adwaita/256x256/apps/%s.png", 0};
+    struct image_info inf;
+    uint32_t *px = 0;
+    codec_set_keep_alpha(true);
+    if (name[0] == '/') px = codec_load_image(name, &inf, 0);
+    for (int i = 0; !px && name[0] != '/' && fmt[i]; i++) {
+        char p[256];
+        snprintf(p, sizeof p, fmt[i], name);
+        px = codec_load_image(p, &inf, 0);
+    }
+    codec_set_keep_alpha(false);
+    if (!px || inf.width <= 0 || inf.height <= 0) return 0;
+    int w = inf.width, h = inf.height, m = w > h ? w : h;
+    if (w != h) {                                   /* kare yap: ortala, kenarlar saydam */
+        uint32_t *q = calloc((size_t)m * m, 4);
+        if (!q) { free(px); return 0; }
+        for (int y = 0; y < h; y++) memcpy(q + (size_t)(y + (m - h) / 2) * m + (m - w) / 2, px + (size_t)y * w, (size_t)w * 4);
+        free(px);
+        px = q;
+    }
+    if (icache_n < APP_MAX) {
+        snprintf(icache[icache_n].name, sizeof icache[icache_n].name, "%s", name);
+        icache[icache_n].px = px;
+        icache[icache_n].dim = m;
+        icache_n++;
+    }
+    *dim = m;
+    return px;
+}
+
+static bool exec_find(const char *prog, char *out, size_t n) {
+    struct lum_stat st;
+    if (prog[0] == '/') { snprintf(out, n, "%s", prog); return stat(out, &st) == 0; }
+    static const char *const dirs[] = {"/usr/local/bin", "/usr/bin", "/bin", "/usr/games", "/usr/local/games", 0};
+    for (int i = 0; dirs[i]; i++) {
+        snprintf(out, n, "%s/%s", dirs[i], prog);
+        if (stat(out, &st) == 0) return true;
+    }
+    return false;
+}
+
+/* Exec satiri -> argv (tirnaklar; %f %U gibi alan kodlari atilir) */
+static char **exec_argv(const char *line) {
+    char *tok[16];
+    int nt = 0;
+    char buf[512];
+    snprintf(buf, sizeof buf, "%s", line);
+    for (char *p = buf; *p && nt < 15;) {
+        while (*p == ' ' || *p == '\t') p++;
+        if (!*p) break;
+        char *start = p, *d = p;
+        bool q = false;
+        while (*p && (q || (*p != ' ' && *p != '\t'))) {
+            if (*p == '"') { q = !q; p++; continue; }
+            if (*p == '\\' && p[1]) p++;
+            *d++ = *p++;
+        }
+        if (*p) p++;
+        *d = 0;
+        if (start[0] == '%' && start[1]) continue;
+        tok[nt++] = start;
+    }
+    if (!nt) return 0;
+    char **argv = calloc((size_t)nt + 1, sizeof(char *));
+    if (!argv) return 0;
+    for (int i = 0; i < nt; i++) argv[i] = xstrdup(tok[i]);
+    return argv;
+}
+
+static void app_free(struct app *a) {
+    free((void *)a->label);
+    free((void *)a->path);
+    free((void *)a->match);
+    if (a->argv) { for (char **p = a->argv; *p; p++) free(*p); free(a->argv); }
+    memset(a, 0, sizeof *a);
+}
+
+/* tek bir .desktop dosyasi ([Desktop Entry] grubu) */
+static void desktop_load(const char *dir, const char *file) {
+    if (app_n >= APP_MAX) return;
+    char path[256];
+    snprintf(path, sizeof path, "%s/%s", dir, file);
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return;
+    static char buf[16384];
+    long n = read(fd, buf, sizeof buf - 1);
+    close(fd);
+    if (n <= 0) return;
+    buf[n] = 0;
+    char name[96] = "", lname[96] = "", exec[512] = "", icon[96] = "", type[32] = "", only[96] = "", tryexec[128] = "";
+    bool nodisplay = false, terminal = false, in_entry = false;
+    char lkey[16];
+    snprintf(lkey, sizeof lkey, "Name[%s]=", dil_kodu());
+    for (char *l = buf; l && *l;) {
+        char *e = strchr(l, '\n');
+        if (e) *e = 0;
+        if (l[0] == '[') in_entry = !strncmp(l, "[Desktop Entry]", 15);
+        else if (in_entry) {
+#define KV(k, dst) if (!strncmp(l, k, sizeof k - 1)) snprintf(dst, sizeof dst, "%s", l + sizeof k - 1)
+            KV("Name=", name);
+            else if (!strncmp(l, lkey, strlen(lkey))) snprintf(lname, sizeof lname, "%s", l + strlen(lkey));
+            else KV("Exec=", exec);
+            else KV("Icon=", icon);
+            else KV("Type=", type);
+            else KV("OnlyShowIn=", only);
+            else KV("TryExec=", tryexec);
+            else if (!strncmp(l, "NoDisplay=true", 14) || !strncmp(l, "Hidden=true", 11)) nodisplay = true;
+            else if (!strncmp(l, "Terminal=true", 13)) terminal = true;
+#undef KV
+        }
+        l = e ? e + 1 : 0;
+    }
+    if (nodisplay || terminal || strcmp(type, "Application") || !name[0] || !exec[0]) return;
+    if (only[0] && !strstr(only, "LumanovOS")) return;
+    char full[256];
+    if (tryexec[0] && !exec_find(tryexec, full, sizeof full)) return;
+    char **argv = exec_argv(exec);
+    if (!argv) return;
+    if (!exec_find(argv[0], full, sizeof full)) { for (char **p = argv; *p; p++) free(*p); free(argv); return; }
+    for (int i = app_builtin_n; i < app_n; i++)                 /* ayni programi baslatan ikinci dosya */
+        if (!strcmp(apps[i].path, full)) { for (char **p = argv; *p; p++) free(*p); free(argv); return; }
+    struct app *a = &apps[app_n];
+    memset(a, 0, sizeof *a);
+    snprintf(a->id, sizeof a->id, "%.*s", (int)(strlen(file) - 8), file);
+    a->label = xstrdup(lname[0] ? lname : name);
+    a->path = xstrdup(full);
+    a->proc = a->id;
+    a->argv = argv;
+    a->icon = ICON_BROWSER;
+    /* X11 penceresi eslesmesi: tam ad ya da ilk kelime ("Brave Web Browser" -> "Brave") */
+    char m[64];
+    snprintf(m, sizeof m, "%s", name);
+    char *sp = strchr(m, ' ');
+    if (sp && sp - m >= 4) *sp = 0;
+    a->match = xstrdup(m);
+    if (icon[0]) a->img = icon_load(icon, &a->iw);
+    a->ih = a->iw;
+    app_n++;
+}
+
+static int app_cmp(const struct app *a, const struct app *b) {
+    char x[64], y[64];
+    lower_ascii(a->label, x, sizeof x);
+    lower_ascii(b->label, y, sizeof y);
+    return strcmp(x, y);
+}
+
+static void apps_scan(void) {
+    if (!app_builtin_n) app_builtin_n = app_n;
+    for (int i = app_builtin_n; i < app_n; i++) app_free(&apps[i]);
+    app_n = app_builtin_n;
+    static const char *const dirs[] = {"/usr/share/applications", "/usr/local/share/applications", 0};
+    for (int d = 0; dirs[d]; d++) {
+        struct lum_dirent e;
+        for (int i = 0; readdir(dirs[d], i, &e) > 0; i++) {
+            size_t l = strlen(e.name);
+            if (l > 8 && !strcmp(e.name + l - 8, ".desktop")) desktop_load(dirs[d], e.name);
+        }
+    }
+    for (int i = app_builtin_n + 1; i < app_n; i++)       /* ada gore sirala */
+        for (int j = i; j > app_builtin_n && app_cmp(&apps[j - 1], &apps[j]) > 0; j--) {
+            struct app t = apps[j]; apps[j] = apps[j - 1]; apps[j - 1] = t;
+        }
+    for (int i = app_builtin_n; i < app_n; i++) apps[i].proc = apps[i].id;
+    dock_setup();
+}
+#else
+static void apps_scan(void) { dock_setup(); }
+#endif
 
 static void next_window(void) {
     if (nz < 2) { if (nz == 1) raise_win(zorder[0]); return; }
@@ -921,7 +1165,7 @@ static void do_action(int action, int arg) {
     case A_NEW_WINDOW:
         if (focused >= 0) {
             char path[64];
-            snprintf(path, sizeof path, "/bin/%s", wins[focused].app);
+            snprintf(path, sizeof path, LUM_BIN "%s", wins[focused].app);
             spawn_app(path, wins[focused].app, 0);
         }
         break;
@@ -960,6 +1204,7 @@ static bool contains(const char *hay, const char *needle) {
 
 static rect_t spot_rect(void) { return rect_make((W - 520) / 2, H / 5, 520, 52 + spot.n * 34); }
 
+#define SPOT_MAX 8
 static void spot_filter(void) {
     char q[48], l[64], p[32];
     lower_ascii(spot.q, q, sizeof q);
@@ -967,7 +1212,7 @@ static void spot_filter(void) {
     for (int i = 0; i < APP_N; i++) {
         lower_ascii(_(apps[i].label), l, sizeof l);
         lower_ascii(apps[i].proc, p, sizeof p);
-        if (contains(l, q) || contains(p, q)) spot.res[spot.n++] = i;
+        if ((contains(l, q) || contains(p, q)) && spot.n < SPOT_MAX) spot.res[spot.n++] = i;
     }
     if (spot.sel >= spot.n) spot.sel = spot.n - 1;
     if (spot.sel < 0) spot.sel = 0;
@@ -975,11 +1220,12 @@ static void spot_filter(void) {
 
 static void spot_dirty(void) {
     rect_t r = spot_rect();
-    add_dirty(rect_make(r.x - 20, r.y - 20, r.w + 40, 52 + APP_N * 34 + 50));
+    add_dirty(rect_make(r.x - 20, r.y - 20, r.w + 40, 52 + SPOT_MAX * 34 + 50));
 }
 
 static void open_spotlight(void) {
     menu_close();
+    apps_scan();
     spot.open = true;
     spot.q[0] = '\0';
     spot.sel = 0;
@@ -1062,8 +1308,13 @@ static void draw_blur_bg(int dim) {
     if (dim) gfx_blend(&scr, 0, 0, W, H, RGB(0, 0, 0), dim);
 }
 
+static void draw_app_icon(int ai, int x, int y, int s) {
+    if (apps[ai].img) gfx_icon_image(&scr, x, y, s, apps[ai].img, apps[ai].iw, apps[ai].ih);
+    else gfx_icon(&scr, x, y, s, apps[ai].icon);
+}
+
 /* ------------------------------------------------------------ uygulama cekmecesi (Launchpad) */
-static struct { bool open; char q[48]; int list[APP_N], n, hover, sel; uint64_t t0; } drawer = {.hover = -1};
+static struct { bool open; char q[48]; int list[APP_MAX], n, hover, sel; uint64_t t0; } drawer = {.hover = -1};
 #define DR_CELL_W 150
 #define DR_CELL_H 136
 #define DR_ICON   84
@@ -1102,6 +1353,7 @@ static int drawer_hit(int x, int y) {
 
 static void open_drawer(void) {
     menu_close();
+    apps_scan();
     if (spot.open) close_spotlight();
     drawer.open = true;
     drawer.q[0] = '\0';
@@ -1174,7 +1426,7 @@ static void draw_drawer(void) {
         if (k == drawer.hover || (k == drawer.sel && (drawer.q[0] || drawer.hover < 0)))
             gfx_round_blend(&scr, c.x + 12, c.y + 2, c.w - 24, c.h - 6, 16, RGB(255, 255, 255), k == drawer.hover ? 40 : 26);
         gfx_round_blend(&scr, ix + 3, iy + 5, is - 6, is - 4, is / 4, RGB(0, 0, 0), 28);
-        gfx_icon(&scr, ix, iy, is, apps[ai].icon);
+        draw_app_icon(ai, ix, iy, is);
         const char *l = _(apps[ai].label);
         int lw = gfx_text_width(l);
         if (lw > c.w - 8) lw = c.w - 8;
@@ -1385,8 +1637,8 @@ static void draw_dock(void) {
     gfx_fill(&scr, dock_xs[DOCK_APPS] - DOCK_PAD / 2 - DOCK_SEP / 2, d.y + 10, 1, d.h - 20, RGB(255, 255, 255));
     for (int i = 0; i < DOCK_N; i++) {
         rect_t r = dock_item(i);
-        int icon = i == DOCK_TRASH ? ICON_TRASH : dock_apps[i] == DOCK_DRAWER ? ICON_APPS : apps[dock_apps[i]].icon;
-        gfx_icon(&scr, r.x, r.y - bounce_off(i), r.w, icon);
+        if (i != DOCK_TRASH && dock_apps[i] >= 0) draw_app_icon(dock_apps[i], r.x, r.y - bounce_off(i), r.w);
+        else gfx_icon(&scr, r.x, r.y - bounce_off(i), r.w, i == DOCK_TRASH ? ICON_TRASH : ICON_APPS);
         if (i < DOCK_APPS && dock_apps[i] >= 0 && app_running(dock_apps[i])) gfx_circle(&scr, r.x + r.w / 2, d.y + d.h - 4, 2, th.dot);
     }
     if (dock_hover >= 0) {
@@ -1564,8 +1816,8 @@ static void draw_spotlight(void) {
     for (int i = 0; i < spot.n; i++) {
         int y = r.y + 52 + i * 34;
         if (i == spot.sel) gfx_round(&scr, r.x + 6, y + 1, r.w - 12, 32, 6, accent);
-        gfx_icon(&scr, r.x + 14, y + 5, 24, apps[spot.res[i]].icon);
-        gfx_text(&scr, r.x + 48, y + 9, apps[spot.res[i]].label, i == spot.sel ? RGB(255, 255, 255) : th.menu_text);
+        draw_app_icon(spot.res[i], r.x + 14, y + 5, 24);
+        gfx_text(&scr, r.x + 48, y + 9, _(apps[spot.res[i]].label), i == spot.sel ? RGB(255, 255, 255) : th.menu_text);
     }
 }
 
@@ -2360,6 +2612,7 @@ static void login_as(struct user *u) {
     }
     printf("[ws] oturum acildi: %s (uid %d)\n", session.name, session.uid);
     start_x11();
+    apps_scan();
     if (live_mode && fresh) launch(APP_INSTALL);         /* canli mod: kurulum sihirbazi acilir */
     dirty_all();
 }
@@ -2403,7 +2656,7 @@ static void share_apply(void) {
     bool run = pid_alive(vnc_pid);
     if (on && !run) {
         char *argv[] = {"vncsunucu", 0};
-        vnc_pid = spawn("/bin/vncsunucu", argv, SPAWN_DETACH);   /* root olarak */
+        vnc_pid = spawn(LUM_BIN "vncsunucu", argv, SPAWN_DETACH);   /* root olarak */
         printf("[ws] ekran paylasimi basladi (pid %d)\n", vnc_pid);
     } else if (!on && run) {
         kill(vnc_pid);
@@ -3252,9 +3505,9 @@ static void handle_ctl(struct lum_msg *m) {
     case WMCTL_ROOTOP:                          /* kullanici uygulamalari adina root islemi */
         if (q->arg == ROOTOP_WIFI) {                    /* kablosuz kartlar icin wpa_supplicant (herkes isteyebilir) */
             struct lum_stat ws;
-            if (stat("/etc/wifi.sh", &ws) < 0) { r.result = -E_NOSYS; break; }
+            if (stat(LUM_LIB "wifi.sh", &ws) < 0) { r.result = -E_NOSYS; break; }
             char *argv[] = {"wifi.sh", 0};
-            int pid = spawn("/etc/wifi.sh", argv, 0);
+            int pid = spawn(LUM_LIB "wifi.sh", argv, 0);
             r.result = pid < 0 ? pid : wait(pid);
             break;
         }
@@ -3342,6 +3595,7 @@ static void handle_msg(struct lum_msg *m) {
         strlcpy(w->title, t->title, sizeof w->title);
         add_dirty(frame_rect(w));
         add_dirty(menubar_rect());
+        add_dirty(dock_area());                     /* X11 uygulamasi basliktan taninir: dock noktasi */
         break;
     }
     case WS_MOVE: {

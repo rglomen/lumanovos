@@ -71,7 +71,7 @@ int main(void) {
 
         chdir(u.home);
         char *argv[] = {"sh", 0};
-        int pid = spawn("/bin/sh", argv, u.uid ? (SPAWN_AS_UID | (u.uid << 16)) : 0);
+        int pid = spawn(LUM_BIN "sh", argv, u.uid ? (SPAWN_AS_UID | (u.uid << 16)) : 0);
         if (pid < 0) {
             printf("giris: kabuk baslatilamadi (%s)\n", strerror(pid));
             sleep_ms(1000);

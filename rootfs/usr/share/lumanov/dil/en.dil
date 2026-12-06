@@ -785,3 +785,9 @@ en az 8 karakter => at least 8 characters
 Bağlan => Connect
 Unut => Forget
 Bu Ağı Unut => Forget This Network
+
+# app/kurulum.c (Debian tabani)
+Veri bölümü (ext4) biçimlendirilemedi. => The data partition (ext4) could not be formatted.
+Parola yazılamadı. => The password could not be saved.
+Seçilen dil kurulum boyunca ve kurulu sistemde (masaüstü, uygulamalar, Brave) kullanılır; sonra Sistem Ayarları > Genel'den değiştirilebilir. => The selected language is used during setup and in the installed system (desktop, apps, Brave); you can change it later in System Settings > General.
+Uygun disk bulunamadı. En az 8 GB'lık bir disk takıp (sanal makinede SATA ya da IDE disk ekleyip) yeniden dene. => No suitable disk found. Attach a disk of at least 8 GB (in a virtual machine, add a SATA or IDE disk) and try again.

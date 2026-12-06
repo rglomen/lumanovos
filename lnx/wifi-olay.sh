@@ -1,4 +1,4 @@
-#!/usr/bin/sh
+#!/bin/sh
 # wpa_cli olay betigi: $1 arayuz, $2 olay (CONNECTED / DISCONNECTED)
 P=/run/udhcpc-$1.pid
 case "$2" in

@@ -57,7 +57,7 @@ int main(int argc, char **argv) {
 
     if (!has_x11) {
         char *xargv[] = {"xsunucu", 0};
-        spawn("/bin/xsunucu", xargv, SPAWN_DETACH);
+        spawn(LUM_BIN "xsunucu", xargv, SPAWN_DETACH);
         sleep_ms(150);
     }
 

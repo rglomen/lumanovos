@@ -6,6 +6,15 @@
 #include <stdbool.h>
 #include "abi.h"
 
+/* LumanovOS programlarinin dizini. Linux tabaninda /bin Debian'indir (cat, ls ayni adlar). */
+#ifdef LUM_LINUX
+#define LUM_BIN "/usr/lib/lumanov/bin/"
+#define LUM_LIB "/usr/lib/lumanov/"
+#else
+#define LUM_BIN "/bin/"
+#define LUM_LIB "/etc/"
+#endif
+
 long tz_offset(void);               /* yerel saat farki (Ayarlar > Tarih ve Saat) */
 #define TZ_OFFSET tz_offset()
 
@@ -79,6 +88,8 @@ void     lx_console_graphics(int on);                                        /* 
 int      lx_execve(const char *path, char *const argv[], char *const envp[]);   /* Linux: sureci degistir */
 int      lx_set_ids(int uid, int gid, int ngroups, const int *groups);          /* root: kimlik + gruplar */
 int      lx_echo(int fd, int on);                                               /* uc birim yankisi */
+int      lx_pty_spawn(const char *path, char *const argv[], int cols, int rows, int *master);  /* sahte uc birimde (PTY) baslat */
+int      lx_pty_resize(int master, int cols, int rows);                         /* TIOCSWINSZ: SIGWINCH gider */
 int      setuid(int uid);
 int      chmod(const char *path, int mode);
 int      chown(const char *path, int uid);

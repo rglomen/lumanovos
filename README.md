@@ -2,10 +2,10 @@
 
 # LumanovOS
 
-**Linux çekirdeği üzerinde, kendi masaüstü, görüntü sunucusu ve uygulamalarıyla yerli bir işletim sistemi.**
+**Debian 13 üzerinde, kendi masaüstü, görüntü sunucusu ve uygulamalarıyla yerli bir işletim sistemi.**
 
-Her bilgisayarda çalışsın diye çekirdek ve sürücüler Linux'tan (Debian 6.12) gelir;<br>
-ekrana çizilen her piksel, pencere sunucusu, uygulamalar ve kurulum bu projede yazıldı.
+Çekirdek, sürücüler ve paketler Debian'dan gelir: `apt install` ile binlerce uygulama kurulur;<br>
+ekrana çizilen her piksel, pencere sunucusu, X11 sunucusu, uygulamalar ve kurulum bu projede yazıldı.
 
 ![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-0.9-blue)
 ![Mimari](https://img.shields.io/badge/mimari-x86__64-orange)
@@ -24,9 +24,10 @@ ekrana çizilen her piksel, pencere sunucusu, uygulamalar ve kurulum bu projede 
 LumanovOS, macOS'tan ilham alan, Türkçe öncelikli bir masaüstü işletim sistemi. Hazır bir masaüstü ortamına (GNOME, KDE) tema giydirmiyoruz:
 Linux çekirdeğinin üstünde çalışan her şey bizim:
 
-- **Görüntü sunucusu:** kendi pencere sunucumuz (DRM/KMS + evdev). X11 ve Wayland yok; Linux uygulamaları için kendi X11 sunucumuz var.
+- **Görüntü sunucusu:** kendi pencere sunucumuz (DRM/KMS + evdev) ve Linux uygulamaları için kendi X11 sunucumuz. Xorg, Wayland, GNOME, KDE yok.
+- **Debian 13 tabanı:** `apt`, `dpkg`, glibc. **Brave** ve **Visual Studio Code** hazır gelir; `sudo apt install gimp` ile kurulan uygulama simgesiyle uygulama çekmecesine düşer. Kurulu sistemde kurulanlar kalıcıdır.
 - **Masaüstü:** Dock, uygulama çekmecesi, bildirimler, widget'lar, animasyonlar, açık/koyu tema, buzlu cam giriş ekranı, açılış ve kapanış animasyonu.
-- **Uygulamalar:** Dosyalar, Sistem Ayarları, Terminal, Not Defteri, Resimler, Videolar, Sistem İzleyici, Hesap Makinesi ve gerçek **Firefox ESR**.
+- **Uygulamalar:** Dosyalar, Sistem Ayarları, Terminal (bash, gerçek uç birim), Not Defteri, Resimler, Videolar, Sistem İzleyici, Hesap Makinesi.
 - **Sistem:** kendi C kütüphanemiz, kurulum sihirbazı (dil, bölge, disk, kullanıcı), standart Linux kullanıcı modeli (`sudo`, root ayrı), Wi-Fi, ses, ağ.
 - **Diller:** kaynak dil Türkçe; yeni dil eklemek için bir çeviri dosyası yeterli ([docs/DIL.md](docs/DIL.md)). İngilizce hazır.
 
@@ -34,13 +35,13 @@ Linux çekirdeğinin üstünde çalışan her şey bizim:
 
 ## Ekran görüntüleri
 
-| Masaüstü ve uygulama çekmecesi | Dosyalar |
+| Brave (bizim X11 sunucumuzda) | Visual Studio Code |
 |---|---|
-| <img src="docs/ekran/cekmece.png" width="420"> | <img src="docs/ekran/dosyalar.png" width="420"> |
+| <img src="docs/ekran/brave.png" width="420"> | <img src="docs/ekran/vscode.png" width="420"> |
+| **Uygulama çekmecesi (apt ile kurulan Mousepad dahil)** | **Terminal: sudo apt** |
+| <img src="docs/ekran/cekmece.png" width="420"> | <img src="docs/ekran/terminal-apt.png" width="420"> |
 | **Wi-Fi (Sistem Ayarları)** | **Kurulum sihirbazı** |
 | <img src="docs/ekran/wifi.png" width="420"> | <img src="docs/ekran/kurulum-ozet.png" width="420"> |
-| **Firefox (gerçek, değiştirilmemiş)** | **İngilizce arayüz** |
-| <img src="docs/ekran/firefox-vikipedi.png" width="420"> | <img src="docs/ekran/ingilizce.png" width="420"> |
 
 ## Hızlı başlangıç
 
@@ -52,15 +53,17 @@ Linux çekirdeğinin üstünde çalışan her şey bizim:
 git clone https://github.com/rglomen/lumanovos.git
 cd lumanovos
 make hazirla     # derleyici (Zig 0.13) ve NASM'yi tools/ altına indirir
-make linux       # Firefox, Wi-Fi araçları ve Linux kütüphaneleri (Alpine, SHA-256 doğrulamalı)
 make lnx-iso     # build/LumanovOS-linux.iso: BIOS + UEFI, CD / USB bellek / VirtualBox
 make run-lnx-iso # QEMU'da aç
 ```
 
-İlk `make lnx-iso` Debian çekirdeğini, sürücü modüllerini ve donanım yazılımlarını (Wi-Fi, ekran kartı, ses) indirir.
-Gerekenler: `python3`, `make`, denemek için **QEMU** ya da **VirtualBox**.
+İlk `make lnx-iso` Debian çekirdeğini, donanım yazılımlarını ve [`tools/debian-paketler.txt`](tools/debian-paketler.txt) kilit dosyasındaki
+285 paketi (~580 MB, Brave ve VS Code dahil, her biri SHA-256 ile doğrulanır) indirir. Paketler senin bilgisayarında çalıştırılmaz:
+QEMU'da birkaç dakikalık bir sanal makine açılır, `dpkg` ile kurar ve sonucu `lumanov.sfs` olarak yazar ([lnx/kokfs.py](lnx/kokfs.py)).
+Paket listesini güncellemek için: `python3 lnx/debian.py cozumle`.
+Gerekenler: `python3`, `make`, **QEMU** (derleme için de), denemek için QEMU ya da **VirtualBox**.
 
-**VirtualBox:** Yeni sanal makine → Tür *Linux*, Sürüm *Other Linux (64-bit)*, en az 2 GB RAM, en az 8 GB disk, ekran kartı **VMSVGA**.
+**VirtualBox:** Yeni sanal makine → Tür *Linux*, Sürüm *Other Linux (64-bit)*, en az 3 GB RAM (Brave / VS Code için 4 GB), en az 8 GB disk, ekran kartı **VMSVGA**.
 ISO'yu optik sürücüye tak ve başlat (BIOS ve UEFI ikisi de çalışır). Giriş ekranında **Enter**: kullanıcı `lumanov`, parola yok.
 Açılan **LumanovOS Kurulum** sihirbazıyla diske kurabilirsin; kurulumdan sonra ISO'yu çıkarıp yeniden başlat.
 
@@ -70,7 +73,7 @@ Açılan **LumanovOS Kurulum** sihirbazıyla diske kurabilirsin; kurulumdan sonr
 |---|---|
 | `make lnx-iso` | LumanovOS ISO'su (Linux çekirdeği) |
 | `make run-lnx-iso` | ISO'yu QEMU'da aç |
-| `make lnx && make run-lnx` | hızlı geliştirme: ISO'suz, doğrudan çekirdek + initramfs |
+| `make lnx && make run-lnx` | hızlı geliştirme: yeni initramfs (masaüstü, uygulamalar) + mevcut ISO'nun Debian sistemi |
 | `make dil` | çeviri şablonunu üret, dil dosyalarını denetle |
 | `make && make run` | **Lumanov Kernel** (sıfırdan yazılmış çekirdek) ile aç |
 
@@ -78,12 +81,12 @@ Açılan **LumanovOS Kurulum** sihirbazıyla diske kurabilirsin; kurulumdan sonr
 
 - ✅ BIOS + UEFI açılış (Limine), USB'ye yazılabilir melez ISO, VirtualBox / QEMU / VMware
 - ✅ Kurulum sihirbazı: dil, saat dilimi, klavye, sistem bölümü ve takas alanı, kullanıcı, otomatik giriş
-- ✅ Kurulu sistemde kalıcı `/home` ve `/etc` (ext2 veri bölümü)
+- ✅ Debian 13 + `apt`: Brave, VS Code hazır; kurulan uygulamalar çekmeceye simgesiyle gelir, kurulu sistemde kalıcıdır (ext4 veri bölümünde overlay üst katmanı)
 - ✅ Linux kullanıcı modeli: `/etc/passwd`, `/etc/shadow` (SHA-512), `sudo` grubu, root varsayılan kapalı
 - ✅ Ekran: monitörün gerçek çözünürlükleri, anında geçiş (DRM/KMS)
 - ✅ Ağ: kablolu (DHCP, DNS, NTP), **Wi-Fi** (WPA2/WPA3, `wpa_supplicant`), VNC ekran paylaşımı
 - ✅ Ses (ALSA), USB klavye/fare/bellek, SATA/NVMe, Debian donanım yazılımları
-- ✅ Gerçek Firefox ESR 115 (HTTPS, sekmeler, tüm dillerde yazı)
+- ✅ GTK ve Electron/Chromium uygulamaları kendi X11 sunucumuzda (Brave, VS Code, Mousepad denendi)
 - ✅ Türkçe ve İngilizce arayüz, eklenebilir dil sistemi
 
 ## İlk uygulamanı yaz (5 dakika)
@@ -123,7 +126,7 @@ int main(void) {
 system/       libc (Linux arka ucu: system/libc/linux/), grafik, kodekler, pencere sunucusu
 app/          masaüstü uygulamaları: Dosyalar, Terminal, Ayarlar, Kurulum, X11 sunucusu...
 systemapp/    kabuk ve komutlar: sh, sudo, ls, cp, ps, ping, açılış animasyonu...
-lnx/          Linux tabanı: initramfs/ISO üretici (hazirla.py), init, Wi-Fi, oturum betikleri
+lnx/          Linux tabanı: Debian kök sistemi (debian.py, kokfs.py), initramfs/ISO (hazirla.py), açılış (init, init2)
 rootfs/       sisteme giren dosyalar (/etc, /home, yazı tipleri, dil dosyaları)
 tools/        indirme betikleri, dil aracı (dil.py), disk/ISO/yazı tipi üreticileri
 docs/         teknik belge (TEKNIK.md), dil sistemi (DIL.md), ekran görüntüleri
@@ -160,7 +163,7 @@ Sorun mu buldun? **Issues** sekmesinden yaz. Hangi bilgisayarda/sanal makinede n
 ## Lisans
 
 LumanovOS kaynak kodu **[MIT lisansı](LICENSE)** ile dağıtılır: kullan, değiştir, paylaş.
-`make linux` ile indirilen Firefox ve Linux kütüphaneleri ile yazı tipleri kendi lisanslarıyla gelir (Firefox: MPL-2.0; yazı tipleri: `rootfs/usr/share/fonts/LISANS.txt`).
+Derlemede indirilen Debian paketleri, Brave (MPL-2.0) ve Visual Studio Code (Microsoft lisansı) kendi lisanslarıyla gelir; Debian paketlerinin kaynak kodu [sources.debian.org](https://sources.debian.org)'dadır. Lumanov Kernel derlemesinde `make linux` ile indirilen Firefox ve yazı tipleri de kendi lisanslarıyla gelir (yazı tipleri: `rootfs/usr/share/fonts/LISANS.txt`).
 
 <div align="center">
 
